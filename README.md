@@ -106,6 +106,16 @@ dotnet test
 
 Las demás rutas requieren el encabezado `Authorization: Bearer <token>`.
 
+### Fichas de pacientes
+
+Recepción y administración pueden consultar `GET /api/v1/patients?search=`, abrir
+`GET /api/v1/patients/{id}`, crear `POST /api/v1/patients` y editar
+`PUT /api/v1/patients/{id}`. El alta guarda solo una ficha en `patients`, con
+`id_user = NULL`: no crea credenciales ni envía invitaciones. La identificación
+se normaliza y no se admiten duplicados (409); el consentimiento registrado
+conserva su fecha al editar. El paciente con sesión consulta su propia ficha
+mediante `GET /api/v1/patients/me`.
+
 ## Credenciales de prueba
 
 Datos ficticios de demostración. Las cuentas existen en la base de datos en la nube y en la base local cargada con el seed.
