@@ -9,6 +9,7 @@ namespace clinica_dental_api_cloud.Controllers;
 [ApiController]
 [Authorize(Roles = Roles.Admin)]
 [Route("specialties")]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public class SpecialtiesController(ICatalogService catalogService) : ControllerBase
 {
     /// <summary>Listar especialidades</summary>

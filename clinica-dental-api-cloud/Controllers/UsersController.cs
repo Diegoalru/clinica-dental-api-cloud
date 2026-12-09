@@ -10,6 +10,7 @@ namespace clinica_dental_api_cloud.Controllers;
 [ApiController]
 [Authorize(Roles = Roles.Admin)]
 [Route("users")]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public class UsersController(IUserService userService) : ControllerBase
 {
     /// <summary>Listar usuarios</summary>

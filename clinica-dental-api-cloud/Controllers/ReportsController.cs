@@ -9,6 +9,7 @@ namespace clinica_dental_api_cloud.Controllers;
 [ApiController]
 [Authorize(Roles = Roles.Admin)]
 [Route("reports")]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public class ReportsController(IReportService reportService) : ControllerBase
 {
     /// <summary>Reporte de citas</summary>

@@ -10,6 +10,7 @@ namespace clinica_dental_api_cloud.Controllers;
 [ApiController]
 [Authorize]
 [Route("dentists")]
+[ProducesResponseType(StatusCodes.Status401Unauthorized)]
 public class DentistsController(ICatalogService catalogService, IDentistAdminService dentistAdminService)
     : ControllerBase
 {
