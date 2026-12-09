@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Linq.Expressions;
 using clinica_dental_api_cloud.Data;
 using clinica_dental_api_cloud.Data.Entities;
@@ -46,11 +45,8 @@ public class CatalogService(ClinicaDbContext db, ICurrentUser currentUser, ILogg
                           .FirstOrDefaultAsync(cancellationToken)
                       ?? throw ApiException.NotFound("Su usuario no está vinculado a un odontólogo.");
 
-        // TimeOnly saldría "08:00:00"; el frontend trabaja con "08:00"
         var schedules = dentist.Schedules
-            .Select(s => new DentistScheduleResponse(s.DayOfWeek,
-                s.StartTime.ToString("HH:mm", CultureInfo.InvariantCulture),
-                s.EndTime.ToString("HH:mm", CultureInfo.InvariantCulture)))
+            .Select(s => DentistScheduleResponse.From(s.DayOfWeek, s.StartTime, s.EndTime))
             .ToList();
 
         return new DentistProfileResponse(dentist.IdDentist, dentist.FullName, dentist.Specialty,

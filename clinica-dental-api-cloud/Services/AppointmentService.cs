@@ -57,6 +57,9 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
         if (patient.Status != RecordStatus.Active)
             throw ApiException.BadRequest("El paciente está inactivo.");
 
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockDentistForBookingAsync(dentistId, cancellationToken);
+
         // The pair must exist in dentist_services (the appointment's composite FK)
         var offering = await db.DentistServices
                            .AsNoTracking()
@@ -82,8 +85,6 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
         var endsAt = startsAt.AddMinutes(offering.DurationMinutes);
 
         await EnsureWithinScheduleAsync(dentistId, startsAt, endsAt, cancellationToken);
-
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
         var blocked = await db.DentistBlocks.AnyAsync(
             b => b.IdDentist == dentistId && b.StartsAt < endsAt && startsAt < b.EndsAt, cancellationToken);
@@ -287,6 +288,8 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
         if (appointment.Status is not (AppointmentStatus.Pending or AppointmentStatus.Confirmed)
             || appointment.StartsAt <= now)
             throw ApiException.Conflict("Esta cita ya no se puede reprogramar.");
+
+        await LockDentistForBookingAsync(dentistId, cancellationToken);
 
         var duration = await db.DentistServices.AsNoTracking()
             .Where(ds => ds.IdDentist == dentistId && ds.IdService == appointment.IdService
@@ -515,6 +518,15 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
 
         return ownPatientId;
     }
+
+    /// <summary>
+    /// Dentro de la transacción y antes de leer la oferta, el horario y los bloqueos: el administrador toma esta
+    /// misma fila con FOR UPDATE para cambiarlos (DentistAdminService), así que una reserva no puede quedar dentro
+    /// de un bloqueo que se está creando. FOR SHARE: dos reservas a la vez no se esperan entre sí.
+    /// </summary>
+    private Task LockDentistForBookingAsync(long dentistId, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM dentists WHERE id_dentist = {dentistId} FOR SHARE", cancellationToken);
 
     /// <summary>
     /// The appointment must fit completely inside one of the dentist's working periods for that day

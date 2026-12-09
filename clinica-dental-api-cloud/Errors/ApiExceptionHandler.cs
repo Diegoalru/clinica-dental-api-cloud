@@ -15,7 +15,7 @@ public class ApiExceptionHandler(IProblemDetailsService problemDetailsService) :
 
         httpContext.Response.StatusCode = apiException.StatusCode;
 
-        return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
+        var context = new ProblemDetailsContext
         {
             HttpContext = httpContext,
             Exception = exception,
@@ -24,6 +24,11 @@ public class ApiExceptionHandler(IProblemDetailsService problemDetailsService) :
                 Status = apiException.StatusCode,
                 Title = apiException.Message
             }
-        });
+        };
+
+        foreach (var (name, value) in apiException.Extensions)
+            context.ProblemDetails.Extensions[name] = value;
+
+        return await problemDetailsService.TryWriteAsync(context);
     }
 }
