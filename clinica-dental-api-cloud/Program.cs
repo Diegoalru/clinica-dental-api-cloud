@@ -94,6 +94,7 @@ builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<ICatalogService, CatalogService>();
 builder.Services.AddScoped<IPatientService, PatientService>();
 builder.Services.AddScoped<IAppointmentService, AppointmentService>();
+builder.Services.AddScoped<IReportService, ReportService>();
 
 // Expected errors (400/403/404/409) thrown by the services become ProblemDetails
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
