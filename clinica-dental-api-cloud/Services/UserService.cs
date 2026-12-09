@@ -165,7 +165,8 @@ public class UserService(ClinicaDbContext db, ICurrentUser currentUser, ILogger<
             FOR UPDATE
             """, cancellationToken);
 
-        // El token sigue valiendo hasta que vence aunque la cuenta se haya desactivado o degradado: se revisa en la base
+        // La autenticación ya revisó la cuenta al entrar (Program.cs), pero otro administrador la pudo desactivar o
+        // degradar mientras esta solicitud esperaba el bloqueo: se vuelve a revisar
         var actorId = currentUser.UserId;
         var actorIsActiveAdmin = await db.Users.AnyAsync(
             u => u.IdUser == actorId && u.Status == RecordStatus.Active && u.IdRoleNavigation.Name == Roles.Admin,

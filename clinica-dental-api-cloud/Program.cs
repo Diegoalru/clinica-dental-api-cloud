@@ -83,6 +83,23 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+        // Un token firmado no basta: si la cuenta se desactivó o cambió de rol después de emitirlo, la sesión termina
+        // aquí (401) para todos los endpoints. Cuesta una consulta por llave primaria en cada request con token
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var db = context.HttpContext.RequestServices.GetRequiredService<ClinicaDbContext>();
+                var role = context.Principal?.FindFirst(AuthClaims.Role)?.Value;
+                var isValid = long.TryParse(context.Principal?.FindFirst(AuthClaims.Subject)?.Value, out var userId)
+                              && await db.Users.AnyAsync(u => u.IdUser == userId
+                                                              && u.Status == RecordStatus.Active
+                                                              && u.IdRoleNavigation.Name == role,
+                                  context.HttpContext.RequestAborted);
+                if (!isValid)
+                    context.Fail("La sesión ya no es válida.");
+            }
+        };
     });
 builder.Services.AddAuthorization();
 

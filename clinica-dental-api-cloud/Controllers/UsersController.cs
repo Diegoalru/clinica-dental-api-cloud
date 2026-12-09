@@ -32,9 +32,9 @@ public class UsersController(IUserService userService) : ControllerBase
     /// <summary>Editar un usuario</summary>
     /// <remarks>
     /// Cambia nombre, correo, teléfono y, si viene newPassword, la contraseña. El rol solo cambia entre ADMIN y
-    /// RECEPTIONIST, y nadie cambia el suyo. 409 si la cuenta es de un paciente (sus datos se editan en Pacientes),
-    /// si el rol no se puede cambiar, si quedaría sin administradores activos o si el correo ya está registrado.
-    /// Solo para el administrador.
+    /// RECEPTIONIST, y nadie cambia el suyo; al cambiarlo, la persona tiene que volver a iniciar sesión. 409 si la
+    /// cuenta es de un paciente (sus datos se editan en Pacientes), si el rol no se puede cambiar, si quedaría sin
+    /// administradores activos o si el correo ya está registrado. Solo para el administrador.
     /// </remarks>
     [HttpPut("{id:long}")]
     [Authorize(Roles = Roles.Admin)]
@@ -51,10 +51,10 @@ public class UsersController(IUserService userService) : ControllerBase
 
     /// <summary>Activar o desactivar un usuario</summary>
     /// <remarks>
-    /// Una cuenta inactiva no puede iniciar sesión; su ficha de odontólogo o de paciente no cambia. 409 si es la
-    /// propia cuenta, el último administrador activo o un odontólogo con citas pendientes, confirmadas o en
-    /// atención que todavía no terminan. Si el estado ya es el pedido, responde 200 sin cambios.
-    /// Solo para el administrador.
+    /// Una cuenta inactiva no puede iniciar sesión, y las sesiones que tenga abiertas dejan de servir; su ficha de
+    /// odontólogo o de paciente no cambia. 409 si es la propia cuenta, el último administrador activo o un
+    /// odontólogo con citas pendientes, confirmadas o en atención que todavía no terminan. Si el estado ya es el
+    /// pedido, responde 200 sin cambios. Solo para el administrador.
     /// </remarks>
     [HttpPatch("{id:long}/status")]
     [Authorize(Roles = Roles.Admin)]
