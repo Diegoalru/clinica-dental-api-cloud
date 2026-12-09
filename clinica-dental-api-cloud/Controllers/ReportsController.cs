@@ -13,10 +13,10 @@ public class ReportsController(IReportService reportService) : ControllerBase
 {
     /// <summary>Reporte de citas</summary>
     /// <remarks>
-    /// Citas que empiezan en el período (días de Costa Rica, con los dos extremos incluidos; un año como máximo),
-    /// con filtros opcionales por odontólogo, servicio y estado. Devuelve los totales por estado, el total del
-    /// período anterior de la misma duración, una serie por semana (hasta 92 días) o por mes y los desgloses por
-    /// odontólogo y por servicio. Solo para el administrador.
+    /// Citas que empiezan en el período (días de Costa Rica, con los dos extremos incluidos; un año como máximo, entre
+    /// 2000 y 2100), con filtros opcionales por odontólogo, servicio y estado. Devuelve los totales por estado, el
+    /// total del período anterior de la misma duración, una serie por semana (hasta 92 días) o por mes y los
+    /// desgloses por odontólogo y por servicio. Solo para el administrador.
     /// </remarks>
     [HttpGet("appointments")]
     [ProducesResponseType<AppointmentReportResponse>(StatusCodes.Status200OK)]

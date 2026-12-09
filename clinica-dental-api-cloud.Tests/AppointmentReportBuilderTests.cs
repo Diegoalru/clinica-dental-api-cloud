@@ -208,6 +208,31 @@ public class AppointmentReportBuilderTests
     }
 
     [Theory]
+    [InlineData("2000-01-01", "2000-12-31")]
+    [InlineData("2100-01-01", "2100-12-31")]
+    public void Query_AniosDelLimite_SonValidos_YElPeriodoAnteriorSeCalcula(string from, string to)
+    {
+        var query = new AppointmentReportQuery { From = DateOnly.Parse(from), To = DateOnly.Parse(to) };
+
+        Assert.Empty(Validate(query));
+        Assert.Equal(query.From.Value.AddDays(-1),
+            AppointmentReportBuilder.PreviousPeriod(query.From.Value, query.To.Value).To);
+    }
+
+    [Theory]
+    [InlineData("0001-01-01", "0001-01-31", nameof(AppointmentReportQuery.From), nameof(AppointmentReportQuery.To))]
+    [InlineData("9999-12-01", "9999-12-31", nameof(AppointmentReportQuery.From), nameof(AppointmentReportQuery.To))]
+    [InlineData("1999-12-31", "2000-01-31", nameof(AppointmentReportQuery.From))]
+    [InlineData("2100-12-31", "2101-01-01", nameof(AppointmentReportQuery.To))]
+    public void Query_AnioFueraDeRango_DaErrorEnCadaFecha(string from, string to, params string[] fields)
+    {
+        var errors = Validate(new AppointmentReportQuery { From = DateOnly.Parse(from), To = DateOnly.Parse(to) });
+
+        Assert.Equal(fields, errors.SelectMany(error => error.MemberNames));
+        Assert.All(errors, error => Assert.Equal("El año debe estar entre 2000 y 2100.", error.ErrorMessage));
+    }
+
+    [Theory]
     [InlineData("FOO", false)]
     [InlineData(" completed ", true)]   // se normaliza
     [InlineData("", true)]              // sin filtro

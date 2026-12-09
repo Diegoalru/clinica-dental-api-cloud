@@ -14,6 +14,15 @@ public class AppointmentReportQuery : IValidatableObject
     public const int MaxPeriodDays = 366;
 
     /// <summary>
+    /// Años que acepta el reporte. Sin este límite, el período anterior o el día siguiente a la fecha final se saldrían
+    /// del rango de DateOnly.
+    /// </summary>
+    public const int MinYear = 2000;
+
+    /// <inheritdoc cref="MinYear"/>
+    public const int MaxYear = 2100;
+
+    /// <summary>
     /// Primer día del período, en hora de Costa Rica, con formato AAAA-MM-DD.
     /// </summary>
     [Required(ErrorMessage = "La fecha inicial es obligatoria.")]
@@ -45,7 +54,12 @@ public class AppointmentReportQuery : IValidatableObject
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (From is { } from && To is { } to)
+        if (!HasValidYear(From))
+            yield return new ValidationResult(YearMessage, [nameof(From)]);
+        if (!HasValidYear(To))
+            yield return new ValidationResult(YearMessage, [nameof(To)]);
+
+        if (From is { } from && To is { } to && HasValidYear(from) && HasValidYear(to))
         {
             if (to < from)
                 yield return new ValidationResult("La fecha final no puede ser anterior a la inicial.", [nameof(To)]);
@@ -56,4 +70,9 @@ public class AppointmentReportQuery : IValidatableObject
         if (GetNormalizedStatus() is { } status && !AppointmentStatus.All.Contains(status))
             yield return new ValidationResult("El estado no es válido.", [nameof(Status)]);
     }
+
+    private static readonly string YearMessage = $"El año debe estar entre {MinYear} y {MaxYear}.";
+
+    // La fecha vacía ya tiene el error de [Required]
+    private static bool HasValidYear(DateOnly? date) => date is null or { Year: >= MinYear and <= MaxYear };
 }
