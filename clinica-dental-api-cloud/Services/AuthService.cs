@@ -9,7 +9,8 @@ using BCryptNet = BCrypt.Net.BCrypt;
 
 namespace clinica_dental_api_cloud.Services;
 
-public class AuthService(ClinicaDbContext db, ITokenService tokenService, ILogger<AuthService> logger) : IAuthService
+public class AuthService(ClinicaDbContext db, ITokenService tokenService, ICurrentUser currentUser,
+    ILogger<AuthService> logger) : IAuthService
 {
     private const int BcryptWorkFactor = 11;
 
@@ -177,7 +178,8 @@ public class AuthService(ClinicaDbContext db, ITokenService tokenService, ILogge
         if (!await TrySaveAsync(cancellationToken))
             throw ApiException.Conflict("El correo o el número de colegiado ya están registrados.");
 
-        logger.LogInformation("Cuenta de personal creada: usuario {UserId}, rol {Role}", user.IdUser, request.Role);
+        logger.LogInformation("Cuenta de personal creada: usuario {UserId}, rol {Role}, por {ActorId}", user.IdUser,
+            request.Role, currentUser.UserId);
 
         return new UserResponse(user.IdUser, user.FullName, user.Email, request.Role, null, dentist?.IdDentist);
     }
