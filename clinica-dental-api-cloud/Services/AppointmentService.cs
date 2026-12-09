@@ -60,26 +60,7 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await LockDentistForBookingAsync(dentistId, cancellationToken);
 
-        // The pair must exist in dentist_services (the appointment's composite FK)
-        var offering = await db.DentistServices
-                           .AsNoTracking()
-                           .Where(ds => ds.IdDentist == dentistId && ds.IdService == serviceId)
-                           .Select(ds => new
-                           {
-                               DentistStatus = ds.IdDentistNavigation.Status,
-                               UserStatus = ds.IdDentistNavigation.IdUserNavigation.Status,
-                               ServiceStatus = ds.IdServiceNavigation.Status,
-                               ds.IdServiceNavigation.DurationMinutes,
-                               ds.IdServiceNavigation.Price
-                           })
-                           .FirstOrDefaultAsync(cancellationToken)
-                       ?? throw ApiException.BadRequest("El odontólogo no ofrece ese servicio.");
-
-        // Igual que GET /dentists y la disponibilidad: la ficha y la cuenta del odontólogo deben estar activas
-        if (offering.DentistStatus != RecordStatus.Active || offering.UserStatus != RecordStatus.Active)
-            throw ApiException.BadRequest("El odontólogo está inactivo.");
-        if (offering.ServiceStatus != RecordStatus.Active)
-            throw ApiException.BadRequest("El servicio está inactivo.");
+        var offering = await GetActiveOfferingAsync(dentistId, serviceId, cancellationToken);
 
         // The backend calculates the end, never the client
         var endsAt = startsAt.AddMinutes(offering.DurationMinutes);
@@ -291,15 +272,8 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
 
         await LockDentistForBookingAsync(dentistId, cancellationToken);
 
-        var duration = await db.DentistServices.AsNoTracking()
-            .Where(ds => ds.IdDentist == dentistId && ds.IdService == appointment.IdService
-                         && ds.IdDentistNavigation.Status == RecordStatus.Active
-                         && ds.IdDentistNavigation.IdUserNavigation.Status == RecordStatus.Active
-                         && ds.IdServiceNavigation.Status == RecordStatus.Active)
-            .Select(ds => (int?)ds.IdServiceNavigation.DurationMinutes)
-            .FirstOrDefaultAsync(cancellationToken)
-            ?? throw ApiException.BadRequest("El odontólogo no ofrece ese servicio.");
-        var endsAt = startsAt.AddMinutes(duration);
+        var offering = await GetActiveOfferingAsync(dentistId, appointment.IdService, cancellationToken);
+        var endsAt = startsAt.AddMinutes(offering.DurationMinutes);
         await EnsureWithinScheduleAsync(dentistId, startsAt, endsAt, cancellationToken);
 
         if (await db.DentistBlocks.AnyAsync(
@@ -416,24 +390,7 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
         var serviceId = query.ServiceId!.Value;
         var date = query.Date!.Value;
 
-        var offering = await db.DentistServices
-                           .AsNoTracking()
-                           .Where(ds => ds.IdDentist == dentistId && ds.IdService == serviceId)
-                           .Select(ds => new
-                           {
-                               DentistStatus = ds.IdDentistNavigation.Status,
-                               UserStatus = ds.IdDentistNavigation.IdUserNavigation.Status,
-                               ServiceStatus = ds.IdServiceNavigation.Status,
-                               ds.IdServiceNavigation.DurationMinutes
-                           })
-                           .FirstOrDefaultAsync(cancellationToken)
-                       ?? throw ApiException.BadRequest("El odontólogo no ofrece ese servicio.");
-
-        // Igual que GET /dentists: la ficha y la cuenta del odontólogo deben estar activas
-        if (offering.DentistStatus != RecordStatus.Active || offering.UserStatus != RecordStatus.Active)
-            throw ApiException.BadRequest("El odontólogo está inactivo.");
-        if (offering.ServiceStatus != RecordStatus.Active)
-            throw ApiException.BadRequest("El servicio está inactivo.");
+        var offering = await GetActiveOfferingAsync(dentistId, serviceId, cancellationToken);
 
         // El día de la semana es el de la fecha en Costa Rica, no el de UTC
         var day = ClinicTime.IsoDayOfWeek(date.ToDateTime(TimeOnly.MinValue));
@@ -527,6 +484,38 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
     private Task LockDentistForBookingAsync(long dentistId, CancellationToken cancellationToken) =>
         db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM dentists WHERE id_dentist = {dentistId} FOR SHARE", cancellationToken);
+
+    /// <summary>
+    /// Duración y precio del servicio con ese odontólogo, para reservar, reprogramar y ver la disponibilidad. La pareja
+    /// debe existir en dentist_services (la llave foránea compuesta de appointments) y, como en GET /dentists, la
+    /// ficha, la cuenta y el servicio deben estar activos. 400 si no.
+    /// </summary>
+    private async Task<Offering> GetActiveOfferingAsync(long dentistId, long serviceId,
+        CancellationToken cancellationToken)
+    {
+        var offering = await db.DentistServices
+                           .AsNoTracking()
+                           .Where(ds => ds.IdDentist == dentistId && ds.IdService == serviceId)
+                           .Select(ds => new
+                           {
+                               DentistStatus = ds.IdDentistNavigation.Status,
+                               UserStatus = ds.IdDentistNavigation.IdUserNavigation.Status,
+                               ServiceStatus = ds.IdServiceNavigation.Status,
+                               ds.IdServiceNavigation.DurationMinutes,
+                               ds.IdServiceNavigation.Price
+                           })
+                           .FirstOrDefaultAsync(cancellationToken)
+                       ?? throw ApiException.BadRequest("El odontólogo no ofrece ese servicio.");
+
+        if (offering.DentistStatus != RecordStatus.Active || offering.UserStatus != RecordStatus.Active)
+            throw ApiException.BadRequest("El odontólogo está inactivo.");
+        if (offering.ServiceStatus != RecordStatus.Active)
+            throw ApiException.BadRequest("El servicio está inactivo.");
+
+        return new Offering(offering.DurationMinutes, offering.Price);
+    }
+
+    private sealed record Offering(short DurationMinutes, decimal Price);
 
     /// <summary>
     /// The appointment must fit completely inside one of the dentist's working periods for that day
