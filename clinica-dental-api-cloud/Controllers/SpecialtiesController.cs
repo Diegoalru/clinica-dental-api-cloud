@@ -5,9 +5,9 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace clinica_dental_api_cloud.Controllers;
 
-// El rol va en cada acción: dos [Authorize] con roles distintos (clase y acción) se tendrían que cumplir los dos
+// Todo el controller es del administrador: una acción nueva queda protegida aunque no lleve su propio [Authorize]
 [ApiController]
-[Authorize]
+[Authorize(Roles = Roles.Admin)]
 [Route("specialties")]
 public class SpecialtiesController(ICatalogService catalogService) : ControllerBase
 {
@@ -17,7 +17,6 @@ public class SpecialtiesController(ICatalogService catalogService) : ControllerB
     /// crear un odontólogo. Solo para el administrador.
     /// </remarks>
     [HttpGet]
-    [Authorize(Roles = Roles.Admin)]
     [ProducesResponseType<IReadOnlyList<SpecialtyResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IReadOnlyList<SpecialtyResponse>> GetAll(CancellationToken cancellationToken)
@@ -30,7 +29,6 @@ public class SpecialtiesController(ICatalogService catalogService) : ControllerB
     /// 409 si ya existe una especialidad con ese nombre, sin distinguir mayúsculas. Solo para el administrador.
     /// </remarks>
     [HttpPost]
-    [Authorize(Roles = Roles.Admin)]
     [ProducesResponseType<SpecialtyResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

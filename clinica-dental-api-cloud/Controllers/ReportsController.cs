@@ -5,9 +5,9 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace clinica_dental_api_cloud.Controllers;
 
-// El rol va en cada acción: dos [Authorize] con roles distintos (clase y acción) se tendrían que cumplir los dos
+// Todo el controller es del administrador: una acción nueva queda protegida aunque no lleve su propio [Authorize]
 [ApiController]
-[Authorize]
+[Authorize(Roles = Roles.Admin)]
 [Route("reports")]
 public class ReportsController(IReportService reportService) : ControllerBase
 {
@@ -19,7 +19,6 @@ public class ReportsController(IReportService reportService) : ControllerBase
     /// odontólogo y por servicio. Solo para el administrador.
     /// </remarks>
     [HttpGet("appointments")]
-    [Authorize(Roles = Roles.Admin)]
     [ProducesResponseType<AppointmentReportResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -35,7 +34,6 @@ public class ReportsController(IReportService reportService) : ControllerBase
     /// ordenados por nombre. Solo para el administrador.
     /// </remarks>
     [HttpGet("filters")]
-    [Authorize(Roles = Roles.Admin)]
     [ProducesResponseType<ReportFiltersResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ReportFiltersResponse> Filters(CancellationToken cancellationToken)
