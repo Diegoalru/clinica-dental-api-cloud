@@ -9,7 +9,7 @@ namespace clinica_dental_api_cloud.DTOs.Auth;
 public class CreateStaffRequest : IValidatableObject
 {
     [Required(ErrorMessage = "El nombre es obligatorio.")]
-    [StringLength(150, MinimumLength = 3, ErrorMessage = "El nombre debe tener entre 3 y 150 caracteres.")]
+    [TrimmedLength(150, MinimumLength = 3, ErrorMessage = "El nombre debe tener entre 3 y 150 caracteres.")]
     public string FullName { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "El correo es obligatorio.")]

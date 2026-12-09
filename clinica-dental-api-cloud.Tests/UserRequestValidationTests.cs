@@ -104,6 +104,38 @@ public class UserRequestValidationTests
     }
 
     [Theory]
+    [InlineData("Ana", true)]
+    [InlineData("  Ana  ", true)]
+    [InlineData("  z", false)]
+    [InlineData("z  ", false)]
+    public void Nombre_ElMinimoNoCuentaLosEspaciosDeLosExtremos(string fullName, bool valid)
+    {
+        var update = ValidUpdate();
+        update.FullName = fullName;
+        var create = new CreateStaffRequest
+        {
+            FullName = fullName,
+            Email = "nueva@clinica.example",
+            Password = "Nueva2026x",
+            Role = Roles.Receptionist
+        };
+
+        Assert.Equal(valid, Validate(update).Count == 0);
+        Assert.Equal(valid, Validate(create).Count == 0);
+    }
+
+    [Theory]
+    [InlineData(150, true)]
+    [InlineData(151, false)]
+    public void Nombre_ElMaximoTampocoLosCuenta(int length, bool valid)
+    {
+        var update = ValidUpdate();
+        update.FullName = $"  {new string('a', length)}  ";
+
+        Assert.Equal(valid, Validate(update).Count == 0);
+    }
+
+    [Theory]
     [InlineData(RecordStatus.Active, true)]
     [InlineData(RecordStatus.Inactive, true)]
     [InlineData("active", false)]
