@@ -107,6 +107,7 @@ public class UserService(ClinicaDbContext db, ICurrentUser currentUser, ILogger<
         var actorId = currentUser.UserId;
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await LockDentistProfileAsync(id, cancellationToken);
         var (user, role) = await LockForChangeAsync(id, cancellationToken);
 
         if (user.Status == request.Status)
@@ -146,6 +147,16 @@ public class UserService(ClinicaDbContext db, ICurrentUser currentUser, ILogger<
 
         return await GetResponseAsync(id, cancellationToken);
     }
+
+    /// <summary>
+    /// Dentro de una transacción: bloquea la ficha del odontólogo, si la cuenta tiene una. AppointmentService la toma
+    /// con FOR SHARE al reservar, así que desactivar espera a una reserva en curso y después cuenta su cita.
+    /// Va antes de <see cref="LockForChangeAsync"/>: la reserva toma primero dentists y después users (por la llave
+    /// foránea de appointment_logs.changed_by), y al revés las dos podrían bloquearse entre sí.
+    /// </summary>
+    private Task LockDentistProfileAsync(long userId, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM dentists WHERE id_user = {userId} FOR UPDATE", cancellationToken);
 
     /// <summary>
     /// Dentro de una transacción: bloquea la cuenta que se va a cambiar y las de todos los administradores activos,
