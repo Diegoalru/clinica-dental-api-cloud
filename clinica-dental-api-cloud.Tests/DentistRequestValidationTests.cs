@@ -149,11 +149,11 @@ public class DentistRequestValidationTests
         Assert.Equal(2, Validate(new CreateDentistBlockRequest()).Count);
 
         var empty = Assert.Single(Validate(new CreateDentistBlockRequest
-            { StartsAt = now.AddDays(1), EndsAt = now.AddDays(1) }));
+        { StartsAt = now.AddDays(1), EndsAt = now.AddDays(1) }));
         Assert.Equal("El fin debe ser posterior al inicio.", empty.ErrorMessage);
 
         var past = Assert.Single(Validate(new CreateDentistBlockRequest
-            { StartsAt = now.AddDays(-2), EndsAt = now.AddDays(-1) }));
+        { StartsAt = now.AddDays(-2), EndsAt = now.AddDays(-1) }));
         Assert.Equal([nameof(CreateDentistBlockRequest.EndsAt)], past.MemberNames);
     }
 
@@ -178,7 +178,7 @@ public class DentistRequestValidationTests
     public void Bloqueo_ConElAnioDeFinEquivocado_DaErrorEnElFin(int year)
     {
         var error = Assert.Single(Validate(new CreateDentistBlockRequest
-            { StartsAt = DateTime.UtcNow.AddDays(1), EndsAt = new DateTime(year, 12, 31, 23, 59, 59) }));
+        { StartsAt = DateTime.UtcNow.AddDays(1), EndsAt = new DateTime(year, 12, 31, 23, 59, 59) }));
 
         Assert.Equal("El bloqueo no puede durar más de 366 días.", error.ErrorMessage);
         Assert.Equal([nameof(CreateDentistBlockRequest.EndsAt)], error.MemberNames);

@@ -100,10 +100,10 @@ public class EndpointAccessTests
                 .Where(method => !method.IsSpecialName && method.GetCustomAttribute<NonActionAttribute>() is null);
 
             foreach (var action in actions)
-            foreach (var (verb, template) in RoutesOf(action))
-                // Add y no el indexador: dos acciones con el mismo verbo y ruta son un error
-                endpoints.Add($"{verb} /{string.Join('/', new[] { prefix, template }.Where(part => part is not null))}",
-                    AccessOf(controller, action));
+                foreach (var (verb, template) in RoutesOf(action))
+                    // Add y no el indexador: dos acciones con el mismo verbo y ruta son un error
+                    endpoints.Add($"{verb} /{string.Join('/', new[] { prefix, template }.Where(part => part is not null))}",
+                        AccessOf(controller, action));
         }
 
         return endpoints;
