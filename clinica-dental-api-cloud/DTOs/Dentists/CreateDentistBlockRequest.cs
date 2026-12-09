@@ -8,6 +8,12 @@ namespace clinica_dental_api_cloud.DTOs.Dentists;
 /// </summary>
 public class CreateDentistBlockRequest : IValidatableObject
 {
+    /// <summary>
+    /// Duración máxima, en días (un año, incluido uno bisiesto). Evita que un error al escribir el año deje al
+    /// odontólogo sin espacios por tiempo indefinido.
+    /// </summary>
+    public const int MaxDurationDays = 366;
+
     [Required(ErrorMessage = "La fecha y hora de inicio son obligatorias.")]
     public DateTime? StartsAt { get; set; }
 
@@ -22,10 +28,13 @@ public class CreateDentistBlockRequest : IValidatableObject
         if (StartsAt is not { } start || EndsAt is not { } end)
             yield break;
 
+        var startsAt = ClinicTime.ToUtc(start);
         var endsAt = ClinicTime.ToUtc(end);
-        if (endsAt <= ClinicTime.ToUtc(start))
+        if (endsAt <= startsAt)
             yield return new ValidationResult("El fin debe ser posterior al inicio.", [nameof(EndsAt)]);
         else if (endsAt <= DateTime.UtcNow)
             yield return new ValidationResult("El bloqueo ya terminó. Elija un fin futuro.", [nameof(EndsAt)]);
+        else if (endsAt - startsAt > TimeSpan.FromDays(MaxDurationDays))
+            yield return new ValidationResult($"El bloqueo no puede durar más de {MaxDurationDays} días.", [nameof(EndsAt)]);
     }
 }

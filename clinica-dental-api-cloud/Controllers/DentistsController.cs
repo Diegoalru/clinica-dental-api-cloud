@@ -147,9 +147,9 @@ public class DentistsController(ICatalogService catalogService, IDentistAdminSer
 
     /// <summary>Agregar un bloqueo</summary>
     /// <remarks>
-    /// Vacaciones, reunión o permiso: quita esos espacios de la agenda. 409 si se cruza con otro bloqueo o con citas
-    /// por atender; con citas, la respuesta agrega appointments, la lista que hay que reprogramar o cancelar
-    /// primero. Solo para el administrador.
+    /// Vacaciones, reunión o permiso: quita esos espacios de la agenda. Dura 366 días como máximo. 409 si se cruza
+    /// con otro bloqueo o con citas por atender; con citas, la respuesta agrega appointments, la lista que hay que
+    /// reprogramar o cancelar primero. Solo para el administrador.
     /// </remarks>
     [HttpPost("{id:long}/blocks")]
     [Authorize(Roles = Roles.Admin)]

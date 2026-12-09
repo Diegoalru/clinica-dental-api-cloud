@@ -158,6 +158,33 @@ public class DentistRequestValidationTests
     }
 
     [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void Bloqueo_DuraUnAnioComoMaximo(int extraMinutes, bool valid)
+    {
+        var start = DateTime.UtcNow.AddDays(1);
+        var errors = Validate(new CreateDentistBlockRequest
+        {
+            StartsAt = start,
+            EndsAt = start.AddDays(CreateDentistBlockRequest.MaxDurationDays).AddMinutes(extraMinutes)
+        });
+
+        Assert.Equal(valid, errors.Count == 0);
+    }
+
+    [Theory]
+    [InlineData(2206)] // 2026 mal escrito
+    [InlineData(9999)]
+    public void Bloqueo_ConElAnioDeFinEquivocado_DaErrorEnElFin(int year)
+    {
+        var error = Assert.Single(Validate(new CreateDentistBlockRequest
+            { StartsAt = DateTime.UtcNow.AddDays(1), EndsAt = new DateTime(year, 12, 31, 23, 59, 59) }));
+
+        Assert.Equal("El bloqueo no puede durar más de 366 días.", error.ErrorMessage);
+        Assert.Equal([nameof(CreateDentistBlockRequest.EndsAt)], error.MemberNames);
+    }
+
+    [Theory]
     [InlineData(255, true)]
     [InlineData(256, false)]
     public void Bloqueo_LargoDelMotivo(int length, bool valid)
