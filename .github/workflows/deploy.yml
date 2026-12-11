@@ -1,6 +1,6 @@
-# Despliegue del API: en cada push a main publica la imagen en GitHub Container Registry (GHCR) y actualiza la
-# Container App de Azure. El job de Azure se salta hasta que existan los recursos y las variables del repositorio;
-# los pasos para crearlos están en infra/azure/README.md.
+# Despliegue del API: en cada push a main publica la imagen en GitHub Container Registry (GHCR) y la despliega en
+# Render (plan gratuito). El job de Render se salta hasta que existan el servicio y la variable API_URL del
+# repositorio; los pasos para crearlos están en infra/README.md.
 name: Despliegue
 
 on:
@@ -62,41 +62,38 @@ jobs:
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
 
   deploy:
-    name: Desplegar en Azure Container Apps
+    name: Desplegar en Render
     needs: image
-    if: vars.AZURE_CONTAINER_APP != ''
+    if: vars.API_URL != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
       name: production
-      url: ${{ steps.deploy.outputs.url }}
+      url: ${{ vars.API_URL }}
     permissions:
       contents: read
-      id-token: write # inicio de sesión en Azure con OIDC, sin contraseñas guardadas
     env:
-      APP: ${{ vars.AZURE_CONTAINER_APP }}
-      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      URL: ${{ vars.API_URL }}
       IMAGE: ${{ needs.image.outputs.image }}
     steps:
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Actualizar la imagen de la Container App
-        id: deploy
-        run: |
-          az containerapp update --name "$APP" --resource-group "$RESOURCE_GROUP" --image "$IMAGE" --output none
-          fqdn=$(az containerapp show --name "$APP" --resource-group "$RESOURCE_GROUP" \
-            --query properties.configuration.ingress.fqdn --output tsv)
-          echo "url=https://$fqdn" >> "$GITHUB_OUTPUT"
-
-      # Con réplicas mínimas en 0, el primer request despierta el contenedor y puede tardar unos segundos
-      - name: Verificar que el API responde
+      # El deploy hook es una URL secreta de Render; imgURL indica la imagen exacta (la del commit) a desplegar
+      - name: Pedir el despliegue a Render
         env:
-          URL: ${{ steps.deploy.outputs.url }}
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::Falta el secreto RENDER_DEPLOY_HOOK_URL (ver infra/README.md)"
+            exit 1
+          fi
+          image=$(jq -rn --arg v "$IMAGE" '$v | @uri')
+          curl --fail --silent --show-error --output /dev/null -X POST "$HOOK&imgURL=$image"
+          echo "Despliegue solicitado: $IMAGE"
+
+      # Render tarda unos minutos en cambiar la imagen, y el plan gratuito duerme el servicio cuando no se usa:
+      # el primer request lo despierta y puede tardar cerca de un minuto
+      - name: Verificar que el API responde
+        run: |
+          sleep 60
           for attempt in $(seq 1 20); do
             if curl --fail --silent --show-error --max-time 10 "$URL/api/v1/health"; then
               echo; echo "API en línea: $URL"; exit 0
