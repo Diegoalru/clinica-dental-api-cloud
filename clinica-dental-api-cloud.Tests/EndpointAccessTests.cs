@@ -37,6 +37,7 @@ public class EndpointAccessTests
 
         ["GET /dentists"] = Authenticated,
         ["GET /dentists/me"] = OnlyRoles(Roles.Dentist),
+        ["GET /dentists/me/patients"] = OnlyRoles(Roles.Dentist),
         ["GET /dentists/all"] = OnlyRoles(Roles.Admin),
         ["GET /dentists/{id:long}"] = OnlyRoles(Roles.Admin),
         ["PUT /dentists/{id:long}"] = OnlyRoles(Roles.Admin),

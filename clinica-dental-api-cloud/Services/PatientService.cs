@@ -122,28 +122,74 @@ public class PatientService(ClinicaDbContext db, ICurrentUser currentUser) : IPa
 
     public async Task<IReadOnlyList<PatientResponse>> SearchAsync(string? search, CancellationToken cancellationToken)
     {
-        var query = db.Patients
+        var active = db.Patients
             .AsNoTracking()
             .Where(p => p.Status == RecordStatus.Active);
 
-        if (!string.IsNullOrWhiteSpace(search))
-        {
-            // % y _ son comodines de LIKE: se escapan para buscarlos como texto
-            var escaped = search.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
-            var namePattern = $"%{escaped}%";
-            // La cédula se compara sin guiones a los dos lados: 900010001, 90001 y 9-0001-0001 encuentran a la
-            // misma persona aunque se guarde como X-XXXX-XXXX (ver IdentificationFormat)
-            var identificationPattern = $"%{escaped.Replace("-", "")}%";
-            query = query.Where(p => EF.Functions.ILike(p.FullName, namePattern, @"\")
-                                     || EF.Functions.ILike(p.Identification.Replace("-", ""),
-                                         identificationPattern, @"\"));
-        }
-
-        return await query
+        return await MatchingSearch(active, search)
             .OrderBy(p => p.FullName)
             .Take(MaxResults)
             .Select(p => new PatientResponse(p.IdPatient, p.FullName, p.Identification, p.Phone,
                 p.Email ?? p.IdUserNavigation!.Email, p.IdUser))
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<DentistPatientResponse>> ListOwnDentistPatientsAsync(string? search,
+        CancellationToken cancellationToken)
+    {
+        var userId = currentUser.UserId;
+        var dentistId = await db.Dentists
+                            .Where(d => d.IdUser == userId)
+                            .Select(d => (long?)d.IdDentist)
+                            .FirstOrDefaultAsync(cancellationToken)
+                        ?? throw ApiException.NotFound("Su usuario no está vinculado a un odontólogo.");
+        var now = DateTime.UtcNow;
+
+        // También los pacientes inactivos: el odontólogo conserva el acceso a su historial
+        var own = db.Patients
+            .AsNoTracking()
+            .Where(p => p.Appointments.Any(a => a.IdDentist == dentistId));
+
+        return await MatchingSearch(own, search)
+            .OrderBy(p => p.FullName).ThenBy(p => p.IdPatient)
+            .Select(p => new DentistPatientResponse(
+                p.IdPatient,
+                p.FullName,
+                p.Identification,
+                p.Phone,
+                p.Appointments.Count(a => a.IdDentist == dentistId && a.Status == AppointmentStatus.Completed),
+                p.Appointments
+                    .Where(a => a.IdDentist == dentistId && a.Status == AppointmentStatus.Completed)
+                    .OrderByDescending(a => a.StartsAt)
+                    .Select(a => new PatientVisitResponse(a.IdAppointment, a.StartsAt,
+                        a.DentistService.IdServiceNavigation.Name, a.Status))
+                    .FirstOrDefault(),
+                // La que está en atención va primero, aunque su hora ya haya pasado
+                p.Appointments
+                    .Where(a => a.IdDentist == dentistId
+                                && (a.Status == AppointmentStatus.InProgress
+                                    || ((a.Status == AppointmentStatus.Pending
+                                         || a.Status == AppointmentStatus.Confirmed) && a.EndsAt > now)))
+                    .OrderBy(a => a.Status == AppointmentStatus.InProgress ? 0 : 1)
+                    .ThenBy(a => a.StartsAt)
+                    .Select(a => new PatientVisitResponse(a.IdAppointment, a.StartsAt,
+                        a.DentistService.IdServiceNavigation.Name, a.Status))
+                    .FirstOrDefault()))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Pacientes cuyo nombre o identificación (con o sin guiones) contiene el texto. Sin texto, todos.
+    /// </summary>
+    private static IQueryable<Patient> MatchingSearch(IQueryable<Patient> patients, string? search)
+    {
+        if (LikePatterns.Contains(search) is not { } name)
+            return patients;
+
+        // Un texto de solo guiones no tiene nada que buscar en la identificación: queda el patrón del nombre
+        var identification = LikePatterns.IdentificationContains(search) ?? name;
+        return patients.Where(p => EF.Functions.ILike(p.FullName, name, LikePatterns.EscapeCharacter)
+                                   || EF.Functions.ILike(p.Identification.Replace("-", ""), identification,
+                                       LikePatterns.EscapeCharacter));
     }
 }

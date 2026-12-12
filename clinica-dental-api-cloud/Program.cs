@@ -6,6 +6,7 @@ using clinica_dental_api_cloud.OpenApi;
 using clinica_dental_api_cloud.Options;
 using clinica_dental_api_cloud.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
@@ -137,6 +138,18 @@ if (notificationOptions.Enabled)
 // Expected errors (400/403/404/409) thrown by the services become ProblemDetails
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 
+// En Azure el HTTPS termina en el ingress de Container Apps, que reenvía por HTTP. Con estos encabezados el API
+// recupera el esquema original (por ejemplo, para el Location de un 201) y la IP del cliente.
+// El ingress no tiene una IP fija, así que no se puede limitar por proxy conocido: se confía porque el contenedor solo
+// se alcanza a través de él. ForwardLimit queda en 1 (su valor por defecto): se toma solo el último valor, el que
+// agrega el ingress, y no los que el cliente haya puesto antes en X-Forwarded-For.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
+
 // OpenAPI with the Bearer scheme so Scalar shows the token field
 builder.Services.AddOpenApi(options =>
 {
@@ -154,6 +167,8 @@ builder.Services.AddOpenApi(options =>
 
 var app = builder.Build();
 
+// Primero: los demás middleware ya deben ver el esquema y la IP reales
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 

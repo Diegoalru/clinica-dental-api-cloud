@@ -3,13 +3,15 @@ using System.Globalization;
 namespace clinica_dental_api_cloud.DTOs.Catalog;
 
 /// <summary>
-/// GET /dentists/me: el odontólogo con sesión, su horario semanal y sus bloqueos recientes y futuros.
+/// GET /dentists/me: el odontólogo con sesión, los servicios activos que tiene habilitados, su horario semanal y sus
+/// bloqueos recientes y futuros.
 /// </summary>
 public record DentistProfileResponse(
     long Id,
     string FullName,
     string Specialty,
     string LicenseNumber,
+    IReadOnlyList<ServiceResponse> Services,
     IReadOnlyList<DentistScheduleResponse> Schedules,
     IReadOnlyList<DentistBlockResponse> Blocks);
 

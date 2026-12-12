@@ -9,6 +9,13 @@ public interface IPatientService
     /// </summary>
     Task<IReadOnlyList<PatientResponse>> SearchAsync(string? search, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Pacientes que tienen o tuvieron alguna cita, en cualquier estado, con el odontólogo con sesión, por nombre.
+    /// Busca por nombre o identificación. 404 si el usuario no tiene ficha de odontólogo.
+    /// </summary>
+    Task<IReadOnlyList<DentistPatientResponse>> ListOwnDentistPatientsAsync(string? search,
+        CancellationToken cancellationToken);
+
     /// <summary>Ficha completa para recepción y administración.</summary>
     Task<PatientDetailResponse> GetAsync(long id, CancellationToken cancellationToken);
 
