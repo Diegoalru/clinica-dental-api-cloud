@@ -199,6 +199,50 @@ Para replicar el despliegue desde cero, la guía [`infra/azure/README.md`](infra
 
 Cuando cambia el esquema, el orden es: primero la migración en Supabase, después el API y al final el frontend.
 
+## Correos de las citas
+
+El paciente recibe un correo cuando su cita se agenda, se reprograma o se cancela, y un recordatorio 24 horas antes.
+Los flujos de citas guardan cada aviso en la tabla `notifications`, en la misma transacción que la cita, y el
+despachador (`NotificationDispatcher`) los envía por SMTP con MailKit:
+
+- **Dentro del API** (`Notifications__Enabled=true`): un worker envía en segundos lo que acaba de guardarse, y revisa
+  cada minuto lo que venció.
+- **Job programado:** `dotnet clinica-dental-api-cloud.dll --dispatch-notifications` (o `dotnet run --project
+  clinica-dental-api-cloud -- --dispatch-notifications`) no levanta el servidor web: envía lo vencido y termina. En
+  Azure corre cada 5 minutos, para que los recordatorios salgan aunque el API esté apagado por falta de tráfico
+  ([infra/azure/README.md](infra/azure/README.md)). Sale con código 1 si no pudo enviar (credenciales, servidor,
+  límite diario de Gmail).
+
+Los dos pueden correr a la vez: cada fila se bloquea con `SKIP LOCKED`, así que nunca se envía dos veces en la
+operación normal.
+
+| Situación | Qué pasa con la fila |
+|---|---|
+| El servidor aceptó el correo | `SENT`, con `sent_at` |
+| Fallo transitorio (servidor ocupado, conexión caída, timeout) | Sigue `PENDING`: `retry_count` + 1 y `scheduled_for` pasa al próximo intento (1, 5 y 15 minutos). Después del tercer reintento, `FAILED` |
+| Destinatario o mensaje rechazado, paciente sin correo, correo inválido o de un dominio de prueba (`.example`) | `FAILED`, con el motivo en `last_error` |
+| La cita se canceló, se reprogramó o ya empezó | `CANCELLED` |
+| Credenciales o servidor SMTP mal configurados | La fila no cambia; se registra el error y se reintenta en la siguiente pasada |
+
+Notas:
+
+- **Gmail:** la cuenta necesita verificación en dos pasos y una **contraseña de aplicación**
+  (Cuenta de Google → Seguridad → Contraseñas de aplicaciones). Esa contraseña va en `Email__Password`, nunca en el
+  repositorio. Una cuenta gratuita envía unos 500 correos al día.
+- `SENT` significa que Gmail **aceptó** el correo, no que llegó: si la dirección no existe, el rebote llega al buzón
+  de la clínica y no cambia la fila.
+- Los datos de prueba usan correos `.example`, que nunca se envían a un servidor real (quedan `FAILED` con
+  `RESERVED_DOMAIN`). Para una demo, `Email__RedirectAllTo` manda todos los correos a un buzón propio.
+- **En local**, el Mailpit de Supabase recibe los correos sin enviarlos a Internet: `appsettings.example.json` ya trae
+  esa configuración (`127.0.0.1:54325`, sin TLS ni credenciales, `AllowReservedDomains=true`). Se ven en
+  `http://127.0.0.1:54324`. El puerto SMTP lo expone el `config.toml` del repositorio de base de datos (requiere
+  `supabase stop` y `supabase start` la primera vez).
+- El correo lleva el nombre del paciente, la fecha, la hora y el odontólogo. No lleva el servicio, datos clínicos, el
+  motivo de una cancelación ni enlaces. Los logs solo registran ids y códigos de error, nunca direcciones.
+
+**Orden de despliegue:** aplicar primero la migración `notification_delivery` del repositorio de base de datos;
+sin ella, el detalle de una cita responde 500.
+
 ## Credenciales de prueba
 
 Son datos ficticios. Las cuentas existen en producción y en la base local cargada con el seed. **Contraseña de todas:** `Clinica2026!`
@@ -399,7 +443,7 @@ clinica-dental-api-cloud/
 ├── .github/workflows/              # CI, despliegue y regla dev → main
 ├── infra/azure/README.md           # Guía para crear los recursos de Azure
 ├── clinica-dental-api-cloud.sln
-├── clinica-dental-api-cloud.Tests/ # Pruebas unitarias
+├── clinica-dental-api-cloud.Tests/ # Pruebas unitarias (reglas de estado, disponibilidad, notificaciones)
 └── clinica-dental-api-cloud/
     ├── Controllers/                # Endpoints: rutas, roles y documentación
     ├── Services/                   # Reglas de negocio y transacciones
@@ -415,6 +459,8 @@ clinica-dental-api-cloud/
 | Síntoma | Causa y solución |
 |---|---|
 | El API no arranca y menciona la cadena de conexión o la clave JWT | Falta `ConnectionStrings__ClinicaDental` o `Jwt__Key`, o la clave tiene menos de 32 bytes |
+| El API no arranca y menciona `Email__...` | `Notifications__Enabled=true` sin la configuración de correo completa; el mensaje dice qué variable falta |
+| Las notificaciones se quedan en `PENDING` | `Notifications__Enabled` está en `false`, o el log dice "No se pudo conectar con el servidor de correo": revise la contraseña de aplicación o que Mailpit exponga el puerto 54325 |
 | El frontend muestra "No se pudo conectar con el servidor" y la consola del navegador menciona CORS | Agregue el origen del frontend en `Cors__AllowedOrigins__0` y reinicie el API |
 | No conecta a Supabase | Use el *transaction pooler* (puerto 6543) y no la conexión directa |
 | `dotnet test` falla en Windows con `0x800711C7` | El control de aplicaciones de Windows bloquea la DLL recién compilada. Corra las pruebas en un contenedor con la imagen `mcr.microsoft.com/dotnet/sdk:10.0` |

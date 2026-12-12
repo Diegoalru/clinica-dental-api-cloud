@@ -261,6 +261,8 @@ public partial class ClinicaDbContext(DbContextOptions<ClinicaDbContext> options
 
             entity.ToTable("notifications");
 
+            entity.HasIndex(e => e.IdAppointment, "idx_notifications_appointment");
+
             entity.HasIndex(e => e.ScheduledFor, "idx_notifications_pending")
                 .HasFilter("((status)::text = 'PENDING'::text)");
 
@@ -275,6 +277,11 @@ public partial class ClinicaDbContext(DbContextOptions<ClinicaDbContext> options
                 .HasDefaultValueSql("now()")
                 .HasColumnName("created_at");
             entity.Property(e => e.IdAppointment).HasColumnName("id_appointment");
+            entity.Property(e => e.LastAttemptAt).HasColumnName("last_attempt_at");
+            entity.Property(e => e.LastError)
+                .HasMaxLength(30)
+                .HasColumnName("last_error");
+            entity.Property(e => e.PreviousStartsAt).HasColumnName("previous_starts_at");
             entity.Property(e => e.Recipient)
                 .HasMaxLength(255)
                 .HasColumnName("recipient");

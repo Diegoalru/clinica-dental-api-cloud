@@ -36,10 +36,22 @@ public record AppointmentLogResponse(
     string ChangedBy,
     string? Remarks);
 
+/// <summary>
+/// Un correo al paciente. Status: PENDING (programado, o esperando un reintento si LastError tiene valor), SENT
+/// (el servidor de correo lo aceptó), FAILED (no se enviará) o CANCELLED (ya no correspondía). ScheduledFor es la
+/// hora del envío o del próximo reintento. PreviousStartsAt: la confirmación de una reprogramación, con el horario
+/// anterior. LastError: NO_RECIPIENT, INVALID_RECIPIENT, RESERVED_DOMAIN, RECIPIENT_REJECTED, MESSAGE_REJECTED,
+/// SMTP_ERROR o TIMEOUT.
+/// </summary>
 public record NotificationResponse(
     long Id,
     string Type,
     string Channel,
+    string Recipient,
     string Status,
+    short RetryCount,
     DateTime ScheduledFor,
-    DateTime? SentAt);
+    DateTime? SentAt,
+    DateTime? LastAttemptAt,
+    string? LastError,
+    DateTime? PreviousStartsAt);

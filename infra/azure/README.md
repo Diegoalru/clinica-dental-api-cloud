@@ -7,6 +7,7 @@ repositorios; esta guía deja listo lo que ellos necesitan. Se hace **una sola v
 |---|---|---|
 | Base de datos | Supabase (ya existe) | Migraciones del repositorio `clinica-dental-cloud` |
 | API | Azure Container Apps | `.github/workflows/deploy.yml` de este repositorio: publica la imagen en GHCR y actualiza la Container App |
+| Recordatorios por correo | Azure Container Apps Job (cada 5 minutos, la misma imagen del API) | El mismo `deploy.yml` actualiza su imagen (sección 6) |
 | Frontend | Azure Static Web Apps (plan Free) | `.github/workflows/deploy.yml` del repositorio web: compila con la URL del API y sube `dist` |
 
 Los dos workflows corren en cada push a `main` (o a mano desde la pestaña Actions). Mientras falten las
@@ -149,6 +150,69 @@ En cada repositorio: **Actions → Despliegue → Run workflow** sobre `main`. D
 despliega sola.
 
 Comprobación: abrir `$WEB_URL`, iniciar sesión con un usuario de prueba y reservar una cita.
+
+## 6. Correos de las citas
+
+Los correos salen por Gmail SMTP desde la cuenta `clinica.contact.client@gmail.com`:
+
+- **El API** envía la confirmación y el aviso de cancelación en segundos, al guardar la cita.
+- **Un job programado** envía los recordatorios. Hace falta porque, con réplicas mínimas en 0, el API se apaga
+  cuando nadie lo usa. Es la misma imagen del API con el argumento `--dispatch-notifications`: envía lo vencido y
+  termina.
+
+**Antes de empezar:** aplicar en Supabase la migración `notification_delivery` del repositorio de base de datos
+(`supabase db push`).
+
+**Contraseña de aplicación de Gmail.** En la cuenta de Google: **Seguridad → Verificación en dos pasos** (debe estar
+activa) y después **Contraseñas de aplicaciones**. Se crea una para "Clínica Dental API" y se copia el código de 16
+letras. Es la única contraseña que usa el API; la normal de la cuenta nunca se configura.
+
+**API:** se agrega el secreto y se activan los correos.
+
+```powershell
+$GMAIL = "clinica.contact.client@gmail.com"
+az containerapp secret set --name $API --resource-group $RG --secrets "email-password=<contraseña de aplicación>"
+az containerapp update --name $API --resource-group $RG --set-env-vars `
+  "Email__Username=$GMAIL" "Email__FromAddress=$GMAIL" "Email__Password=secretref:email-password" `
+  "Notifications__Enabled=true"
+```
+
+**Job de recordatorios:** cada 5 minutos. Solo necesita la base y el correo, no la clave JWT. `--args` va con `=`
+porque, sin él, `az` lee el valor como una opción propia.
+
+```powershell
+$JOB = "caj-clinica-dental-notificaciones"
+az containerapp job create --name $JOB --resource-group $RG --environment $CAE `
+  --trigger-type Schedule --cron-expression "*/5 * * * *" `
+  --parallelism 1 --replica-completion-count 1 --replica-timeout 240 --replica-retry-limit 0 `
+  --cpu 0.25 --memory 0.5Gi `
+  --image ghcr.io/diegoalru/clinica-dental-api-cloud:latest --args="--dispatch-notifications" `
+  --secrets "conexion=<cadena de conexión de Supabase>" "email-password=<contraseña de aplicación>" `
+  --env-vars "ConnectionStrings__ClinicaDental=secretref:conexion" "Email__Password=secretref:email-password" `
+             "Email__Username=$GMAIL" "Email__FromAddress=$GMAIL"
+```
+
+Cada ejecución dura unos segundos, así que el costo es mínimo. Una ejecución que no pudo enviar (contraseña
+incorrecta, límite diario de Gmail) termina con código 1 y aparece como fallida en **Execution history** del job.
+
+En GitHub, en el repositorio del API, se crea la variable `AZURE_NOTIFICATIONS_JOB` = `caj-clinica-dental-notificaciones`.
+Con ella, `deploy.yml` actualiza también la imagen del job en cada despliegue.
+
+**Primera ejecución con los datos de prueba.** La base de la nube tiene las notificaciones del seed:
+
+- las de citas que ya pasaron quedan `CANCELLED`;
+- las de citas futuras van a correos `.example`, que no existen, y quedan `FAILED` con el motivo `RESERVED_DOMAIN`.
+
+Ningún correo sale a una dirección de prueba.
+
+**Para una demo** sin escribir a pacientes reales, se puede mandar todo a un buzón propio:
+
+```powershell
+az containerapp update --name $API --resource-group $RG --set-env-vars "Email__RedirectAllTo=<buzón de prueba>"
+```
+
+(y lo mismo en el job con `az containerapp job update`). Para volver a la normalidad: `--remove-env-vars
+Email__RedirectAllTo`.
 
 ## Costos
 

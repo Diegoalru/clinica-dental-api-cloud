@@ -92,6 +92,13 @@ jobs:
             --query properties.configuration.ingress.fqdn --output tsv)
           echo "url=https://$fqdn" >> "$GITHUB_OUTPUT"
 
+      # El job de recordatorios corre la misma imagen con --dispatch-notifications (infra/azure/README.md, sección 6)
+      - name: Actualizar la imagen del job de notificaciones
+        if: vars.AZURE_NOTIFICATIONS_JOB != ''
+        env:
+          JOB: ${{ vars.AZURE_NOTIFICATIONS_JOB }}
+        run: az containerapp job update --name "$JOB" --resource-group "$RESOURCE_GROUP" --image "$IMAGE" --output none
+
       # Con réplicas mínimas en 0, el primer request despierta el contenedor y puede tardar unos segundos
       - name: Verificar que el API responde
         env:

@@ -58,6 +58,8 @@ public class AppointmentsController(IAppointmentService appointmentService) : Co
     /// <remarks>
     /// Cambia el estado de la cita y lo registra en la bitácora. Recepción confirma, cancela o marca que no asistió;
     /// el odontólogo pone en atención o marca que no asistió en sus citas; el paciente cancela las suyas.
+    /// Al cancelar se anulan los correos pendientes y se envía el aviso de cancelación (sin el motivo); al poner en
+    /// atención o marcar que no asistió, solo se anulan los pendientes.
     /// </remarks>
     [HttpPatch("{id:long}/status")]
     [ProducesResponseType<AppointmentDetailResponse>(StatusCodes.Status200OK)]
@@ -74,8 +76,9 @@ public class AppointmentsController(IAppointmentService appointmentService) : Co
     /// <summary>Reprogramar una cita</summary>
     /// <remarks>
     /// Cambia la fecha, la hora y opcionalmente el odontólogo de una cita pendiente o confirmada. Valida jornada,
-    /// bloqueos y traslapes (hora de Costa Rica, cada 15 minutos); la cita vuelve a PENDING, queda en la bitácora
-    /// y el recordatorio se programa de nuevo. Solo personal de la clínica.
+    /// bloqueos y traslapes (hora de Costa Rica, cada 15 minutos); la cita vuelve a PENDING, queda en la bitácora,
+    /// se envía una nueva confirmación (con el horario anterior si el paciente ya tenía una) y el recordatorio se
+    /// programa de nuevo. Solo personal de la clínica.
     /// </remarks>
     [HttpPatch("{id:long}/reschedule")]
     [Authorize(Roles = Roles.Staff)]
@@ -89,7 +92,9 @@ public class AppointmentsController(IAppointmentService appointmentService) : Co
 
     /// <summary>Reenviar la confirmación</summary>
     /// <remarks>
-    /// Programa de nuevo el correo de confirmación de una cita vigente y lo anota en la bitácora.
+    /// Envía de nuevo el correo de confirmación de una cita vigente al correo actual del paciente y lo anota en la
+    /// bitácora. Reemplaza a una confirmación que no había salido y, si la cita no tenía recordatorio (por ejemplo,
+    /// el paciente no tenía correo al agendar), también lo programa. 400 si el paciente no tiene correo.
     /// Solo personal de la clínica.
     /// </remarks>
     [HttpPost("{id:long}/notifications/resend")]
@@ -105,7 +110,8 @@ public class AppointmentsController(IAppointmentService appointmentService) : Co
     /// <summary>Agendar una cita</summary>
     /// <remarks>
     /// Crea una cita PENDING en una transacción: valida horario, bloqueos y traslapes, guarda la bitácora y
-    /// programa la confirmación y el recordatorio. La hora sin zona es hora de Costa Rica, cada 15 minutos.
+    /// programa la confirmación (sale en segundos) y el recordatorio (24 h antes, si hay tiempo). Si el paciente no
+    /// tiene correo, la cita se crea sin avisos. La hora sin zona es hora de Costa Rica, cada 15 minutos.
     /// </remarks>
 
     [HttpPost]

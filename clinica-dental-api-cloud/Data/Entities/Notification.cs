@@ -22,5 +22,11 @@ public class Notification
 
     public DateTime CreatedAt { get; set; }
 
+    public string? LastError { get; set; }
+
+    public DateTime? LastAttemptAt { get; set; }
+
+    public DateTime? PreviousStartsAt { get; set; }
+
     public virtual Appointment IdAppointmentNavigation { get; set; } = null!;
 }
