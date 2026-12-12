@@ -5,14 +5,25 @@ using clinica_dental_api_cloud.Data.Entities;
 using clinica_dental_api_cloud.DTOs;
 using clinica_dental_api_cloud.DTOs.Appointments;
 using clinica_dental_api_cloud.Errors;
+using clinica_dental_api_cloud.Options;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace clinica_dental_api_cloud.Services;
 
-public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) : IAppointmentService
+/// <summary>
+/// Citas. Los avisos al paciente (notifications) se crean y se anulan en la misma transacción que el cambio de la
+/// cita, con la fila de la cita bloqueada (ver NotificationDispatcher). Después del commit se despierta al worker
+/// para que salgan en segundos.
+/// </summary>
+public class AppointmentService(
+    ClinicaDbContext db,
+    ICurrentUser currentUser,
+    NotificationSignal notificationSignal,
+    IOptions<NotificationOptions> notificationOptions) : IAppointmentService
 {
-    private static readonly TimeSpan ReminderLeadTime = TimeSpan.FromHours(24);
+    private TimeSpan ReminderLead => TimeSpan.FromHours(notificationOptions.Value.ReminderHoursBefore);
 
     private static readonly Expression<Func<Appointment, AppointmentResponse>> ToResponse = a =>
         new AppointmentResponse(
@@ -91,7 +102,8 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
             Remarks = "Cita creada"
         });
 
-        AddNotifications(appointment, patient.Email, now);
+        foreach (var notification in NotificationFactory.ForBooking(patient.Email, startsAt, now, ReminderLead))
+            appointment.Notifications.Add(notification);
 
         db.Appointments.Add(appointment);
 
@@ -115,6 +127,8 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
         {
             throw ApiException.BadRequest("El paciente, el odontólogo o el servicio no existen.");
         }
+
+        notificationSignal.Wake();
 
         return await db.Appointments
             .AsNoTracking()
@@ -196,10 +210,12 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
                                l.IdLog, l.PreviousStatus, l.NewStatus, l.ChangedAt,
                                l.ChangedByNavigation.FullName, l.Remarks))
                            .ToList(),
+                       // En el orden en que se crearon: un reintento mueve scheduled_for
                        a.Notifications
-                           .OrderBy(n => n.ScheduledFor).ThenBy(n => n.IdNotification)
+                           .OrderBy(n => n.IdNotification)
                            .Select(n => new NotificationResponse(
-                               n.IdNotification, n.Type, n.Channel, n.Status, n.ScheduledFor, n.SentAt))
+                               n.IdNotification, n.Type, n.Channel, n.Recipient, n.Status, n.RetryCount,
+                               n.ScheduledFor, n.SentAt, n.LastAttemptAt, n.LastError, n.PreviousStartsAt))
                            .ToList()))
                    .AsSplitQuery()
                    .FirstOrDefaultAsync(cancellationToken)
@@ -242,11 +258,29 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
         appointment.Status = target;
         appointment.UpdatedAt = now;
 
+        var notifyPatient = false;
         if (target == AppointmentStatus.Cancelled)
-            CancelNotifications(appointment, now);
+        {
+            // Lo que no salió ya no corresponde, y el aviso de cancelación va al correo actual del paciente
+            NotificationFactory.CancelPending(appointment.Notifications);
+            var recipient = await PatientEmailAsync(appointment.IdPatient, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(recipient))
+            {
+                appointment.Notifications.Add(NotificationFactory.Cancellation(recipient, now));
+                notifyPatient = true;
+            }
+        }
+        else if (target is AppointmentStatus.InProgress or AppointmentStatus.NoShow)
+        {
+            // La cita ya llegó: ningún recordatorio ni confirmación pendiente tiene sentido
+            NotificationFactory.CancelPending(appointment.Notifications);
+        }
 
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        if (notifyPatient)
+            notificationSignal.Wake();
 
         return await GetAsync(id, cancellationToken);
     }
@@ -288,6 +322,11 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
                      a.StartsAt < endsAt && startsAt < a.EndsAt, cancellationToken))
             throw ApiException.Conflict("El espacio ya fue tomado. Elija otro horario.");
 
+        // El correo dice "reprogramada" solo si el paciente ya había recibido una confirmación de esta cita
+        var previousStartsAt = appointment.StartsAt;
+        var patientWasNotified = appointment.Notifications.Any(n =>
+            n.Type == NotificationType.Confirmation && n.Status == NotificationStatus.Sent);
+
         var previousStatus = appointment.Status;
         appointment.IdDentist = dentistId;
         appointment.StartsAt = startsAt;
@@ -303,11 +342,13 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
                 ? "Cita reprogramada"
                 : $"Cita reprogramada: {request.Remarks.Trim()}"
         });
-        foreach (var notification in appointment.Notifications.Where(n => n.Status == "PENDING"))
-            notification.Status = "CANCELLED";
-        var recipient = await db.Patients.AsNoTracking().Where(p => p.IdPatient == appointment.IdPatient)
-            .Select(p => p.Email ?? p.IdUserNavigation!.Email).FirstOrDefaultAsync(cancellationToken);
-        AddNotifications(appointment, recipient, now);
+        // Los avisos del horario anterior que no salieron se anulan; la nueva confirmación y el nuevo recordatorio
+        // van con el horario nuevo
+        NotificationFactory.CancelPending(appointment.Notifications);
+        var recipient = await PatientEmailAsync(appointment.IdPatient, cancellationToken);
+        foreach (var notification in NotificationFactory.ForBooking(recipient, startsAt, now, ReminderLead,
+                     patientWasNotified ? previousStartsAt : null))
+            appointment.Notifications.Add(notification);
 
         try
         {
@@ -322,6 +363,8 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
             throw ApiException.Conflict("El espacio ya fue tomado. Elija otro horario.");
         }
 
+        notificationSignal.Wake();
+
         return await GetAsync(id, cancellationToken);
     }
 
@@ -333,23 +376,27 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM appointments WHERE id_appointment = {id} FOR UPDATE", cancellationToken);
-        var appointment = await db.Appointments.FirstAsync(a => a.IdAppointment == id, cancellationToken);
+        var appointment = await db.Appointments.Include(a => a.Notifications)
+            .FirstAsync(a => a.IdAppointment == id, cancellationToken);
+        var now = DateTime.UtcNow;
         if (appointment.Status is not (AppointmentStatus.Pending or AppointmentStatus.Confirmed)
-            || appointment.StartsAt <= DateTime.UtcNow)
+            || appointment.StartsAt <= now)
             throw ApiException.Conflict("Solo se puede reenviar para una cita vigente.");
-        var recipient = await db.Patients.AsNoTracking().Where(p => p.IdPatient == appointment.IdPatient)
-            .Select(p => p.Email ?? p.IdUserNavigation!.Email).FirstOrDefaultAsync(cancellationToken);
+        var recipient = await PatientEmailAsync(appointment.IdPatient, cancellationToken);
         if (string.IsNullOrWhiteSpace(recipient))
             throw ApiException.BadRequest("El paciente no tiene correo para recibir la confirmación.");
 
-        appointment.Notifications.Add(new Notification
-        {
-            Type = "CONFIRMATION",
-            Channel = "EMAIL",
-            Recipient = recipient,
-            Status = "PENDING",
-            ScheduledFor = DateTime.UtcNow
-        });
+        // Una sola confirmación en espera: la nueva reemplaza a la que no había salido (o esperaba un reintento)
+        NotificationFactory.CancelPending(appointment.Notifications, NotificationType.Confirmation);
+        appointment.Notifications.Add(NotificationFactory.Confirmation(recipient, now));
+
+        // Si el paciente no tenía correo al agendar, tampoco tiene recordatorio: se programa ahora si aún hay tiempo
+        var hasPendingReminder = appointment.Notifications.Any(n =>
+            n.Type == NotificationType.Reminder && n.Status == NotificationStatus.Pending);
+        if (!hasPendingReminder &&
+            NotificationFactory.Reminder(recipient, appointment.StartsAt, now, ReminderLead) is { } reminder)
+            appointment.Notifications.Add(reminder);
+
         appointment.AppointmentLogs.Add(new AppointmentLog
         {
             ChangedBy = currentUser.UserId,
@@ -359,31 +406,22 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
         });
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+
+        notificationSignal.Wake();
+
         return await GetAsync(id, cancellationToken);
     }
 
     /// <summary>
-    /// Al cancelar, los avisos pendientes (el recordatorio) ya no se envían y se programa el aviso de cancelación
-    /// al mismo correo de la confirmación.
+    /// El correo de contacto del paciente o, si no tiene, el de su cuenta del portal (la cuenta está ligada a esa
+    /// misma ficha). Null si no tiene ninguno.
     /// </summary>
-    private static void CancelNotifications(Appointment appointment, DateTime now)
-    {
-        foreach (var notification in appointment.Notifications.Where(n => n.Status == "PENDING"))
-            notification.Status = "CANCELLED";
-
-        var recipient = appointment.Notifications.Select(n => n.Recipient).FirstOrDefault();
-        if (recipient is null)
-            return;
-
-        appointment.Notifications.Add(new Notification
-        {
-            Type = "CANCELLATION",
-            Channel = "EMAIL",
-            Recipient = recipient,
-            Status = "PENDING",
-            ScheduledFor = now
-        });
-    }
+    private Task<string?> PatientEmailAsync(long patientId, CancellationToken cancellationToken) =>
+        db.Patients
+            .AsNoTracking()
+            .Where(p => p.IdPatient == patientId)
+            .Select(p => p.Email ?? p.IdUserNavigation!.Email)
+            .FirstOrDefaultAsync(cancellationToken);
 
     public async Task<IReadOnlyList<AvailabilitySlotResponse>> GetAvailabilityAsync(AvailabilityQuery query,
         CancellationToken cancellationToken)
@@ -542,37 +580,5 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
 
         if (!fits)
             throw ApiException.BadRequest("El horario está fuera de la jornada del odontólogo.");
-    }
-
-    /// <summary>
-    /// Confirmation now and a reminder 24 h before (skipped if that moment already passed).
-    /// The reminder Function sends them; without an email there is nobody to notify.
-    /// </summary>
-    private static void AddNotifications(Appointment appointment, string? recipient, DateTime now)
-    {
-        if (string.IsNullOrWhiteSpace(recipient))
-            return;
-
-        appointment.Notifications.Add(new Notification
-        {
-            Type = "CONFIRMATION",
-            Channel = "EMAIL",
-            Recipient = recipient,
-            Status = "PENDING",
-            ScheduledFor = now
-        });
-
-        var reminderAt = appointment.StartsAt - ReminderLeadTime;
-        if (reminderAt > now)
-        {
-            appointment.Notifications.Add(new Notification
-            {
-                Type = "REMINDER",
-                Channel = "EMAIL",
-                Recipient = recipient,
-                Status = "PENDING",
-                ScheduledFor = reminderAt
-            });
-        }
     }
 }

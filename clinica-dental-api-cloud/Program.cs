@@ -12,7 +12,10 @@ using Scalar.AspNetCore;
 
 const string corsPolicy = "FrontendCorsPolicy";
 
-var builder = WebApplication.CreateBuilder(args);
+// Con --dispatch-notifications el proceso no levanta el servidor web: envía las notificaciones vencidas y termina
+// (el job programado de Azure). El argumento se quita para que no llegue a la configuración
+var runNotificationJob = args.Contains(NotificationJob.Argument);
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg != NotificationJob.Argument).ToArray());
 var configuration = builder.Configuration;
 
 // Get the connection string from the configuration
@@ -21,6 +24,17 @@ var connectionString = configuration.GetConnectionString("ClinicaDental")
                            "Falta la cadena de conexión 'ClinicaDental'. Defina ConnectionStrings__ClinicaDental.");
 
 builder.Services.AddDbContext<ClinicaDbContext>(options => options.UseNpgsql(connectionString));
+
+// Correos de las citas (Email__* y Notifications__*)
+var notificationOptions = builder.Services.AddNotificationDelivery(configuration, requireSmtp: runNotificationJob);
+
+if (runNotificationJob)
+{
+    // Solo la base y el correo: el job no necesita JWT, CORS ni controladores
+    await using var jobApp = builder.Build();
+    Environment.ExitCode = await NotificationJob.RunAsync(jobApp.Services);
+    return;
+}
 
 // Every controller answers under /api/v1/...
 builder.Services.AddControllers(options =>
@@ -115,6 +129,10 @@ builder.Services.AddScoped<IMedicalRecordService, MedicalRecordService>();
 builder.Services.AddScoped<IReportService, ReportService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IDentistAdminService, DentistAdminService>();
+
+// Envía las notificaciones desde el API mientras está encendido (las de las citas que se acaban de guardar, en segundos)
+if (notificationOptions.Enabled)
+    builder.Services.AddHostedService<NotificationWorker>();
 
 // Expected errors (400/403/404/409) thrown by the services become ProblemDetails
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();

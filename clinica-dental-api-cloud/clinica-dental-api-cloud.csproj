@@ -15,6 +15,8 @@
 
     <ItemGroup>
         <PackageReference Include="BCrypt.Net-Next" Version="4.2.0" />
+        <!-- Envío de correos por SMTP. La versión Lite no trae S/MIME ni PGP (ni BouncyCastle, unos 7 MB) -->
+        <PackageReference Include="MailKitLite" Version="4.18.1" />
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.14" />
         <!-- Fija EF Core en la misma versión que el paquete Design; sin esto, en Release quedaría la 10.0.4 que trae Npgsql -->
