@@ -259,7 +259,8 @@ public class AuthService(ClinicaDbContext db, ITokenService tokenService, ICurre
         if (!await TrySaveAsync(cancellationToken))
             throw ApiException.Conflict("El correo o el número de colegiado ya están registrados.");
 
-        logger.LogInformation("Cuenta de personal creada: usuario {UserId}, rol {Role}", user.IdUser, request.Role);
+        logger.LogInformation("Cuenta de personal creada: usuario {UserId}, rol {Role}, por {ActorId}", user.IdUser,
+            request.Role, currentUser.UserId);
 
         return new UserResponse(user.IdUser, user.FullName, user.Email, request.Role, null, dentist?.IdDentist);
     }
