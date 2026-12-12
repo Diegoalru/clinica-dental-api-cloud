@@ -23,6 +23,7 @@ public class EndpointAccessTests
 
         ["POST /auth/login"] = Public,
         ["POST /auth/register"] = Public,
+        ["POST /auth/activate-patient"] = Public,
         ["POST /auth/staff"] = OnlyRoles(Roles.Admin),
         ["GET /auth/me"] = Authenticated,
 
@@ -47,6 +48,10 @@ public class EndpointAccessTests
 
         ["GET /patients"] = OnlyRoles(Roles.Admin, Roles.Receptionist),
         ["GET /patients/me"] = OnlyRoles(Roles.Patient),
+        ["GET /patients/{id:long}"] = OnlyRoles(Roles.Admin, Roles.Receptionist),
+        ["POST /patients"] = OnlyRoles(Roles.Admin, Roles.Receptionist),
+        ["PUT /patients/{id:long}"] = OnlyRoles(Roles.Admin, Roles.Receptionist),
+        ["POST /patients/{id:long}/invitation"] = OnlyRoles(Roles.Admin, Roles.Receptionist),
 
         // Con sesión: AppointmentService filtra qué citas ve cada rol y qué estados puede poner
         ["GET /appointments"] = Authenticated,
