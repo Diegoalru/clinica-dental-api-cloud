@@ -1,13 +1,102 @@
 using clinica_dental_api_cloud.Data;
+using clinica_dental_api_cloud.Data.Entities;
 using clinica_dental_api_cloud.DTOs.Patients;
 using clinica_dental_api_cloud.Errors;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace clinica_dental_api_cloud.Services;
 
 public class PatientService(ClinicaDbContext db, ICurrentUser currentUser) : IPatientService
 {
     private const int MaxResults = 20;
+
+    public async Task<PatientDetailResponse> GetAsync(long id, CancellationToken cancellationToken)
+    {
+        return await db.Patients.AsNoTracking()
+                   .Where(p => p.IdPatient == id)
+                   .Select(p => new PatientDetailResponse(p.IdPatient, p.IdUser, p.FullName,
+                       p.Identification, p.BirthDate, p.Phone, p.Email, p.EmergencyContact,
+                       p.DataConsentAt, p.Status))
+                   .FirstOrDefaultAsync(cancellationToken)
+               ?? throw ApiException.NotFound("No se encontró el paciente.");
+    }
+
+    public async Task<PatientDetailResponse> CreateAsync(SavePatientRequest request,
+        CancellationToken cancellationToken)
+    {
+        var identification = IdentificationFormat.Normalize(request.Identification);
+        var fullName = NormalizeName(request.FullName);
+        if (!request.AcceptsDataConsent)
+            throw ApiException.BadRequest("Debe confirmar el consentimiento para registrar la ficha.");
+        if (await db.Patients.AnyAsync(p => p.Identification == identification, cancellationToken))
+            throw ApiException.Conflict("Ya existe un paciente con esta identificación.");
+
+        var patient = new Patient
+        {
+            FullName = fullName,
+            Identification = identification,
+            BirthDate = request.BirthDate,
+            Phone = TrimOrNull(request.Phone),
+            Email = NormalizeEmailOrNull(request.Email),
+            EmergencyContact = TrimOrNull(request.EmergencyContact),
+            DataConsentAt = DateTime.UtcNow,
+            Status = RecordStatus.Active
+        };
+        db.Patients.Add(patient);
+        await SaveAsync(cancellationToken);
+        return await GetAsync(patient.IdPatient, cancellationToken);
+    }
+
+    public async Task<PatientDetailResponse> UpdateAsync(long id, SavePatientRequest request,
+        CancellationToken cancellationToken)
+    {
+        var patient = await db.Patients.FirstOrDefaultAsync(p => p.IdPatient == id, cancellationToken)
+                      ?? throw ApiException.NotFound("No se encontró el paciente.");
+        var identification = IdentificationFormat.Normalize(request.Identification);
+        if (await db.Patients.AnyAsync(p => p.Identification == identification && p.IdPatient != id,
+                cancellationToken))
+            throw ApiException.Conflict("Ya existe un paciente con esta identificación.");
+
+        patient.FullName = NormalizeName(request.FullName);
+        patient.Identification = identification;
+        patient.BirthDate = request.BirthDate;
+        patient.Phone = TrimOrNull(request.Phone);
+        patient.Email = NormalizeEmailOrNull(request.Email);
+        patient.EmergencyContact = TrimOrNull(request.EmergencyContact);
+        if (request.AcceptsDataConsent)
+            patient.DataConsentAt ??= DateTime.UtcNow;
+        patient.UpdatedAt = DateTime.UtcNow;
+        await SaveAsync(cancellationToken);
+        return await GetAsync(id, cancellationToken);
+    }
+
+    private async Task SaveAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation
+        })
+        {
+            db.ChangeTracker.Clear();
+            throw ApiException.Conflict("Ya existe un paciente con esta identificación.");
+        }
+    }
+
+    private static string NormalizeName(string value)
+    {
+        var name = value.Trim();
+        if (name.Length is < 3 or > 150)
+            throw ApiException.BadRequest("El nombre debe tener entre 3 y 150 caracteres.");
+        return name;
+    }
+
+    private static string? TrimOrNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    private static string? NormalizeEmailOrNull(string? value) => TrimOrNull(value)?.ToLowerInvariant();
 
     public async Task<PatientProfileResponse> GetOwnProfileAsync(CancellationToken cancellationToken)
     {

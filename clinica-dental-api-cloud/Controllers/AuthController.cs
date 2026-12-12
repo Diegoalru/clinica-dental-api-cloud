@@ -45,6 +45,19 @@ public class AuthController(IAuthService authService) : ControllerBase
         return CreatedAtAction(nameof(Me), response);
     }
 
+    /// <summary>Activar el portal con una invitación de un solo uso</summary>
+    [AllowAnonymous]
+    [HttpPost("activate-patient")]
+    [ProducesResponseType<LoginResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<LoginResponse> ActivatePatient(ActivatePatientRequest request,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return await authService.ActivatePatientAsync(request, cancellationToken);
+    }
+
     /// <summary>Crear una cuenta del personal</summary>
     /// <remarks>
     /// Crea cuentas del personal. Solo un administrador puede hacerlo.

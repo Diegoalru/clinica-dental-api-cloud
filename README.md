@@ -106,6 +106,30 @@ dotnet test
 
 Las demás rutas requieren el encabezado `Authorization: Bearer <token>`.
 
+### Fichas de pacientes
+
+Recepción y administración pueden consultar `GET /api/v1/patients?search=`, abrir
+`GET /api/v1/patients/{id}`, crear `POST /api/v1/patients` y editar
+`PUT /api/v1/patients/{id}`. El alta guarda solo una ficha en `patients`, con
+`id_user = NULL`: no crea credenciales ni envía invitaciones. La identificación
+se normaliza y no se admiten duplicados (409); el consentimiento registrado
+conserva su fecha al editar. El paciente con sesión consulta su propia ficha
+mediante `GET /api/v1/patients/me`.
+
+Para activar el portal de una ficha sin cuenta, el personal solicita
+`POST /api/v1/patients/{id}/invitation`. El API devuelve un token aleatorio una
+sola vez, válido por 24 horas; solo guarda su SHA-256 en la tabla interna
+`app_private.patient_invitations`. Generar otro enlace revoca el anterior.
+Recepción entrega el enlace al paciente por un canal acordado. El paciente
+define su correo y contraseña mediante `POST /api/v1/auth/activate-patient`;
+la cuenta, el vínculo con la ficha y el consumo del token se guardan en una
+misma transacción. El registro público `/auth/register` sigue creando cuentas
+para pacientes nuevos, pero ya no puede reclamar una ficha clínica existente
+con solo conocer identificación y correo.
+
+**Orden de despliegue:** aplicar primero la migración `patient_invitations`
+del repositorio de base de datos, después publicar la API y el frontend.
+
 ## Credenciales de prueba
 
 Datos ficticios de demostración. Las cuentas existen en la base de datos en la nube y en la base local cargada con el seed.

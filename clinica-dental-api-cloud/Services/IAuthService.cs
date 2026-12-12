@@ -15,12 +15,16 @@ public interface IAuthService
     Task<UserResponse?> GetUserAsync(long userId, CancellationToken cancellationToken);
 
     /// <summary>
-    ///     Crea la cuenta de un paciente y deja la sesión iniciada. Si recepción ya había registrado su cédula sin
-    ///     cuenta, la vincula a esa ficha cuando el correo coincide.
-    ///     Lanza ApiException 409 si el correo o la cédula ya están registrados.
+    ///     Crea una cuenta y ficha nuevas; una ficha creada por recepción solo se vincula con invitación.
     /// </summary>
     Task<LoginResponse> RegisterPatientAsync(RegisterPatientRequest request,
         CancellationToken cancellationToken);
+
+    /// <summary>Genera un enlace de un solo uso para una ficha sin cuenta. Invalida el anterior.</summary>
+    Task<PatientInvitationResponse> IssuePatientInvitationAsync(long patientId, CancellationToken cancellationToken);
+
+    /// <summary>Activa la cuenta y consume la invitación en una misma transacción.</summary>
+    Task<LoginResponse> ActivatePatientAsync(ActivatePatientRequest request, CancellationToken cancellationToken);
 
     /// <summary>
     ///     Crea una cuenta de administrador, recepcionista u odontólogo (con su perfil profesional).

@@ -83,6 +83,23 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromMinutes(1)
         };
+        // Un token firmado no basta: si la cuenta se desactivó o cambió de rol después de emitirlo, la sesión termina
+        // aquí (401) para todos los endpoints. Cuesta una consulta por llave primaria en cada request con token
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var db = context.HttpContext.RequestServices.GetRequiredService<ClinicaDbContext>();
+                var role = context.Principal?.FindFirst(AuthClaims.Role)?.Value;
+                var isValid = long.TryParse(context.Principal?.FindFirst(AuthClaims.Subject)?.Value, out var userId)
+                              && await db.Users.AnyAsync(u => u.IdUser == userId
+                                                              && u.Status == RecordStatus.Active
+                                                              && u.IdRoleNavigation.Name == role,
+                                  context.HttpContext.RequestAborted);
+                if (!isValid)
+                    context.Fail("La sesión ya no es válida.");
+            }
+        };
     });
 builder.Services.AddAuthorization();
 
@@ -94,6 +111,9 @@ builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<ICatalogService, CatalogService>();
 builder.Services.AddScoped<IPatientService, PatientService>();
 builder.Services.AddScoped<IAppointmentService, AppointmentService>();
+builder.Services.AddScoped<IReportService, ReportService>();
+builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<IDentistAdminService, DentistAdminService>();
 
 // Expected errors (400/403/404/409) thrown by the services become ProblemDetails
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
