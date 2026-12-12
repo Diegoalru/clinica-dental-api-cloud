@@ -11,6 +11,8 @@ public record AppointmentDetailResponse(
     string PatientIdentification,
     string? PatientPhone,
     string? PatientEmail,
+    DateOnly? PatientBirthDate,
+    string? PatientEmergencyContact,
     long DentistId,
     string DentistName,
     long ServiceId,

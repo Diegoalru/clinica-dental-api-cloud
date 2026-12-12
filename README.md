@@ -130,6 +130,19 @@ con solo conocer identificación y correo.
 **Orden de despliegue:** aplicar primero la migración `patient_invitations`
 del repositorio de base de datos, después publicar la API y el frontend.
 
+### Expediente clínico
+
+Solo para el rol `DENTIST`, y cada odontólogo se limita a sus citas y pacientes:
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| POST | `/api/v1/appointments/{id}/medical-record` | Guarda el expediente de una cita en atención, la pasa a `COMPLETED` y lo anota en la bitácora, en una transacción |
+| GET | `/api/v1/appointments/{id}/medical-record` | Expediente de una cita |
+| GET | `/api/v1/patients/{id}/medical-records` | Antecedentes del paciente, del más reciente al más antiguo |
+
+`physicalExam`, `diagnosis` y `treatmentPlan` son obligatorios. Una cita que ya
+tiene expediente, o que no está en atención, responde 409.
+
 ## Credenciales de prueba
 
 Datos ficticios de demostración. Las cuentas existen en la base de datos en la nube y en la base local cargada con el seed.
