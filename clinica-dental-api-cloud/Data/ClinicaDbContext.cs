@@ -23,6 +23,8 @@ public partial class ClinicaDbContext(DbContextOptions<ClinicaDbContext> options
 
     public virtual DbSet<Patient> Patients { get; set; }
 
+    public virtual DbSet<PatientInvitation> PatientInvitations { get; set; }
+
     public virtual DbSet<Role> Roles { get; set; }
 
     public virtual DbSet<Service> Services { get; set; }
@@ -291,6 +293,25 @@ public partial class ClinicaDbContext(DbContextOptions<ClinicaDbContext> options
                 .HasForeignKey(d => d.IdAppointment)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("notifications_id_appointment_fkey");
+        });
+
+        modelBuilder.Entity<PatientInvitation>(entity =>
+        {
+            entity.HasKey(e => e.IdInvitation).HasName("patient_invitations_pkey");
+            entity.ToTable("patient_invitations", "app_private");
+            entity.HasIndex(e => e.TokenHash, "patient_invitations_token_hash_key").IsUnique();
+            entity.HasIndex(e => e.IdPatient, "patient_invitations_patient_idx");
+            entity.HasIndex(e => e.CreatedByUser, "patient_invitations_creator_idx");
+            entity.HasIndex(e => e.IdPatient, "patient_invitations_one_open_per_patient")
+                .IsUnique().HasFilter("used_at IS NULL AND revoked_at IS NULL");
+            entity.Property(e => e.IdInvitation).UseIdentityAlwaysColumn().HasColumnName("id_invitation");
+            entity.Property(e => e.IdPatient).HasColumnName("id_patient");
+            entity.Property(e => e.TokenHash).HasMaxLength(64).IsFixedLength().HasColumnName("token_hash");
+            entity.Property(e => e.CreatedByUser).HasColumnName("created_by_user");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("now()").HasColumnName("created_at");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.UsedAt).HasColumnName("used_at");
+            entity.Property(e => e.RevokedAt).HasColumnName("revoked_at");
         });
 
         modelBuilder.Entity<Patient>(entity =>

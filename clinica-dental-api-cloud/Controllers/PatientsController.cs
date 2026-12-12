@@ -1,3 +1,4 @@
+using clinica_dental_api_cloud.DTOs.Auth;
 using clinica_dental_api_cloud.DTOs.Patients;
 using clinica_dental_api_cloud.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -9,7 +10,7 @@ namespace clinica_dental_api_cloud.Controllers;
 [ApiController]
 [Authorize]
 [Route("patients")]
-public class PatientsController(IPatientService patientService) : ControllerBase
+public class PatientsController(IPatientService patientService, IAuthService authService) : ControllerBase
 {
     /// <summary>Buscar pacientes</summary>
     /// <remarks>
@@ -25,6 +26,50 @@ public class PatientsController(IPatientService patientService) : ControllerBase
         CancellationToken cancellationToken)
     {
         return await patientService.SearchAsync(search, cancellationToken);
+    }
+
+    /// <summary>Consultar la ficha completa de un paciente</summary>
+    [HttpGet("{id:long}")]
+    [Authorize(Roles = Roles.Staff)]
+    [ProducesResponseType<PatientDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public Task<PatientDetailResponse> Get(long id, CancellationToken cancellationToken) =>
+        patientService.GetAsync(id, cancellationToken);
+
+    /// <summary>Registrar la ficha clínica de un paciente sin cuenta del portal</summary>
+    [HttpPost]
+    [Authorize(Roles = Roles.Staff)]
+    [ProducesResponseType<PatientDetailResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<PatientDetailResponse>> Create(SavePatientRequest request,
+        CancellationToken cancellationToken)
+    {
+        var patient = await patientService.CreateAsync(request, cancellationToken);
+        return CreatedAtAction(nameof(Get), new { id = patient.Id }, patient);
+    }
+
+    /// <summary>Editar los datos de una ficha clínica existente</summary>
+    [HttpPut("{id:long}")]
+    [Authorize(Roles = Roles.Staff)]
+    [ProducesResponseType<PatientDetailResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public Task<PatientDetailResponse> Update(long id, SavePatientRequest request,
+        CancellationToken cancellationToken) => patientService.UpdateAsync(id, request, cancellationToken);
+
+    /// <summary>Crear un enlace temporal y de un solo uso para activar el portal de un paciente</summary>
+    [HttpPost("{id:long}/invitation")]
+    [Authorize(Roles = Roles.Staff)]
+    [ProducesResponseType<PatientInvitationResponse>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<PatientInvitationResponse> IssueInvitation(long id,
+        CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return await authService.IssuePatientInvitationAsync(id, cancellationToken);
     }
 
     /// <summary>Mi ficha de paciente</summary>
