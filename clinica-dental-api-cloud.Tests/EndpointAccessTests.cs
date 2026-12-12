@@ -62,6 +62,11 @@ public class EndpointAccessTests
         ["PATCH /appointments/{id:long}/reschedule"] = OnlyRoles(Roles.Admin, Roles.Receptionist),
         ["POST /appointments/{id:long}/notifications/resend"] = OnlyRoles(Roles.Admin, Roles.Receptionist),
 
+        // Datos clínicos: MedicalRecordService limita además a las citas y pacientes del odontólogo con sesión
+        ["POST /appointments/{id:long}/medical-record"] = OnlyRoles(Roles.Dentist),
+        ["GET /appointments/{id:long}/medical-record"] = OnlyRoles(Roles.Dentist),
+        ["GET /patients/{id:long}/medical-records"] = OnlyRoles(Roles.Dentist),
+
         ["GET /reports/appointments"] = OnlyRoles(Roles.Admin),
         ["GET /reports/filters"] = OnlyRoles(Roles.Admin),
 
