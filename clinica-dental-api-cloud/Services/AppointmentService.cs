@@ -179,6 +179,8 @@ public class AppointmentService(ClinicaDbContext db, ICurrentUser currentUser) :
                        a.IdPatientNavigation.Identification,
                        a.IdPatientNavigation.Phone,
                        a.IdPatientNavigation.Email ?? a.IdPatientNavigation.IdUserNavigation!.Email,
+                       a.IdPatientNavigation.BirthDate,
+                       a.IdPatientNavigation.EmergencyContact,
                        a.IdDentist,
                        a.DentistService.IdDentistNavigation.IdUserNavigation.FullName,
                        a.IdService,

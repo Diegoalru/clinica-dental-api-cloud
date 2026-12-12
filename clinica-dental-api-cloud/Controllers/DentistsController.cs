@@ -1,5 +1,6 @@
 using clinica_dental_api_cloud.DTOs.Catalog;
 using clinica_dental_api_cloud.DTOs.Dentists;
+using clinica_dental_api_cloud.DTOs.Patients;
 using clinica_dental_api_cloud.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,8 +12,8 @@ namespace clinica_dental_api_cloud.Controllers;
 [Authorize]
 [Route("dentists")]
 [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-public class DentistsController(ICatalogService catalogService, IDentistAdminService dentistAdminService)
-    : ControllerBase
+public class DentistsController(ICatalogService catalogService, IDentistAdminService dentistAdminService,
+    IPatientService patientService) : ControllerBase
 {
     /// <summary>Listar odontólogos</summary>
     /// <remarks>
@@ -30,7 +31,8 @@ public class DentistsController(ICatalogService catalogService, IDentistAdminSer
 
     /// <summary>Mi ficha de odontólogo</summary>
     /// <remarks>
-    /// El odontólogo con sesión, con su horario semanal y sus bloqueos ("Mi agenda" y "Mi horario").
+    /// El odontólogo con sesión, con sus servicios habilitados, su horario semanal y sus bloqueos ("Mi agenda" y
+    /// "Mi horario").
     /// </remarks>
     [HttpGet("me")]
     [Authorize(Roles = Roles.Dentist)]
@@ -40,6 +42,25 @@ public class DentistsController(ICatalogService catalogService, IDentistAdminSer
     public async Task<DentistProfileResponse> Me(CancellationToken cancellationToken)
     {
         return await catalogService.GetOwnDentistAsync(cancellationToken);
+    }
+
+    /// <summary>Mis pacientes</summary>
+    /// <remarks>
+    /// Pacientes con al menos una cita, en cualquier estado, con el odontólogo con sesión. Cada uno trae sus
+    /// atenciones completadas, la última visita (su cita tiene el expediente) y la próxima cita, todo con ese
+    /// odontólogo. lastVisit y nextAppointment son null si no hay. Solo para el odontólogo.
+    /// </remarks>
+    /// <param name="search">Parte del nombre o de la identificación; la cédula se encuentra con o sin guiones.</param>
+    /// <param name="cancellationToken"></param>
+    [HttpGet("me/patients")]
+    [Authorize(Roles = Roles.Dentist)]
+    [ProducesResponseType<IReadOnlyList<DentistPatientResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    public async Task<IReadOnlyList<DentistPatientResponse>> MyPatients([FromQuery] string? search,
+        CancellationToken cancellationToken)
+    {
+        return await patientService.ListOwnDentistPatientsAsync(search, cancellationToken);
     }
 
     /// <summary>Listar odontólogos para administrarlos</summary>

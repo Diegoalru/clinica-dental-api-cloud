@@ -95,6 +95,39 @@ public class AppointmentStatusRulesTests
     }
 
     [Fact]
+    public void CitaEnAtencionSinExpediente_SePuedeCompletar()
+    {
+        AppointmentStatusRules.EnsureCanComplete(InProgress, hasMedicalRecord: false);
+    }
+
+    [Theory]
+    [InlineData(Pending, "pendiente")]
+    [InlineData(Confirmed, "confirmada")]
+    [InlineData(Completed, "completada")]
+    [InlineData(Cancelled, "cancelada")]
+    [InlineData(NoShow, "no asistió")]
+    public void GuardarExpediente_ConLaCitaEnOtroEstado_Da409(string current, string label)
+    {
+        var error = Assert.Throws<ApiException>(() =>
+            AppointmentStatusRules.EnsureCanComplete(current, hasMedicalRecord: false));
+
+        Assert.Equal(409, error.StatusCode);
+        Assert.Equal($"El expediente solo se guarda con la cita en atención (estado actual: {label}).", error.Message);
+    }
+
+    [Theory]
+    [InlineData(Completed)]
+    [InlineData(InProgress)]
+    public void GuardarUnSegundoExpediente_Da409(string current)
+    {
+        var error = Assert.Throws<ApiException>(() =>
+            AppointmentStatusRules.EnsureCanComplete(current, hasMedicalRecord: true));
+
+        Assert.Equal(409, error.StatusCode);
+        Assert.Equal("La cita ya tiene un expediente clínico.", error.Message);
+    }
+
+    [Fact]
     public void ElMensajeDice_LosEstadosEnEspanol()
     {
         var error = Assert.Throws<ApiException>(() =>

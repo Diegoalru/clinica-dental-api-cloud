@@ -2,7 +2,6 @@ namespace clinica_dental_api_cloud.Services;
 
 /// <summary>
 /// Patrones para buscar texto con LIKE / ILIKE. % y _ son comodines de LIKE: se escapan para buscarlos como texto.
-/// Es el mismo escape que usa PatientService.SearchAsync.
 /// </summary>
 public static class LikePatterns
 {
@@ -22,4 +21,10 @@ public static class LikePatterns
         var escaped = text.Trim().Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
         return $"%{escaped}%";
     }
+
+    /// <summary>
+    /// Como Contains, pero sin guiones, para comparar con la identificación también sin guiones: 900010001, 90001 y
+    /// 9-0001-0001 encuentran a la misma persona (ver IdentificationFormat).
+    /// </summary>
+    public static string? IdentificationContains(string? text) => Contains(text?.Replace("-", ""));
 }

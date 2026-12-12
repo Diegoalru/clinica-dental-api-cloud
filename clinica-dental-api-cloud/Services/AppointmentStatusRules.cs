@@ -67,4 +67,17 @@ public static class AppointmentStatusRules
         if (target == NoShow && !started)
             throw ApiException.Conflict("Solo se marca que no asistió cuando ya pasó la hora de la cita.");
     }
+
+    /// <summary>
+    /// Pasar a COMPLETED, que solo ocurre al guardar el expediente: una vez por cita y con la cita en atención. 409 si no.
+    /// </summary>
+    public static void EnsureCanComplete(string current, bool hasMedicalRecord)
+    {
+        if (hasMedicalRecord)
+            throw ApiException.Conflict("La cita ya tiene un expediente clínico.");
+
+        if (current != InProgress)
+            throw ApiException.Conflict(
+                $"El expediente solo se guarda con la cita en atención (estado actual: {Label(current)}).");
+    }
 }

@@ -31,6 +31,13 @@ public class CatalogService(ClinicaDbContext db, ICurrentUser currentUser, ILogg
                               d.IdUserNavigation.FullName,
                               Specialty = d.IdSpecialtyNavigation.Name,
                               d.LicenseNumber,
+                              Services = d.DentistServices
+                                  .Where(ds => ds.IdServiceNavigation.Status == RecordStatus.Active)
+                                  .OrderBy(ds => ds.IdServiceNavigation.Name)
+                                  .Select(ds => new ServiceResponse(ds.IdService, ds.IdServiceNavigation.Name,
+                                      ds.IdServiceNavigation.Description, ds.IdServiceNavigation.DurationMinutes,
+                                      ds.IdServiceNavigation.Price))
+                                  .ToList(),
                               Schedules = d.DentistSchedules
                                   .OrderBy(s => s.DayOfWeek).ThenBy(s => s.StartTime)
                                   .Select(s => new { s.DayOfWeek, s.StartTime, s.EndTime })
@@ -50,7 +57,7 @@ public class CatalogService(ClinicaDbContext db, ICurrentUser currentUser, ILogg
             .ToList();
 
         return new DentistProfileResponse(dentist.IdDentist, dentist.FullName, dentist.Specialty,
-            dentist.LicenseNumber, schedules, dentist.Blocks);
+            dentist.LicenseNumber, dentist.Services, schedules, dentist.Blocks);
     }
 
     public async Task<IReadOnlyList<ServiceResponse>> GetServicesAsync(CancellationToken cancellationToken)
