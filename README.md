@@ -130,6 +130,15 @@ con solo conocer identificación y correo.
 **Orden de despliegue:** aplicar primero la migración `patient_invitations`
 del repositorio de base de datos, después publicar la API y el frontend.
 
+### Pantallas del odontólogo
+
+Solo para el rol `DENTIST`, siempre con los datos del odontólogo de la sesión:
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/v1/dentists/me` | Su ficha, servicios habilitados, horario semanal y bloqueos |
+| GET | `/api/v1/dentists/me/patients?search=` | Pacientes con al menos una cita con él: atenciones, última visita y próxima cita. `search` (opcional) busca por nombre o identificación, con o sin guiones |
+
 ### Expediente clínico
 
 Solo para el rol `DENTIST`, y cada odontólogo se limita a sus citas y pacientes:
