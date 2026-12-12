@@ -51,13 +51,16 @@ public class PatientService(ClinicaDbContext db, ICurrentUser currentUser) : IPa
     public async Task<PatientDetailResponse> UpdateAsync(long id, SavePatientRequest request,
         CancellationToken cancellationToken)
     {
-        var patient = await db.Patients.FirstOrDefaultAsync(p => p.IdPatient == id, cancellationToken)
+        var patient = await db.Patients
+                          .Include(p => p.IdUserNavigation)
+                          .FirstOrDefaultAsync(p => p.IdPatient == id, cancellationToken)
                       ?? throw ApiException.NotFound("No se encontró el paciente.");
         var identification = IdentificationFormat.Normalize(request.Identification);
         if (await db.Patients.AnyAsync(p => p.Identification == identification && p.IdPatient != id,
                 cancellationToken))
             throw ApiException.Conflict("Ya existe un paciente con esta identificación.");
 
+        var now = DateTime.UtcNow;
         patient.FullName = NormalizeName(request.FullName);
         patient.Identification = identification;
         patient.BirthDate = request.BirthDate;
@@ -65,8 +68,17 @@ public class PatientService(ClinicaDbContext db, ICurrentUser currentUser) : IPa
         patient.Email = NormalizeEmailOrNull(request.Email);
         patient.EmergencyContact = TrimOrNull(request.EmergencyContact);
         if (request.AcceptsDataConsent)
-            patient.DataConsentAt ??= DateTime.UtcNow;
-        patient.UpdatedAt = DateTime.UtcNow;
+            patient.DataConsentAt ??= now;
+        patient.UpdatedAt = now;
+
+        // Mantener sincronizados nombre y teléfono de la cuenta vinculada (sin tocar el correo de acceso)
+        if (patient.IdUserNavigation is { } user)
+        {
+            user.FullName = patient.FullName;
+            user.Phone = patient.Phone;
+            user.UpdatedAt = now;
+        }
+
         await SaveAsync(cancellationToken);
         return await GetAsync(id, cancellationToken);
     }
